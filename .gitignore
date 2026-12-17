@@ -1,0 +1,10 @@
+node_modules/
+dist/
+# Nunca versionar planilhas, segredos ou dados reais
+*.xlsx
+*.xls
+*.csv
+.env*
+firestore.rules
+backups/
+dados-reais/
