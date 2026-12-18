@@ -58,7 +58,11 @@ async function launch(code: string): Promise<void> {
       if (await verifyFaceId()) return open(code);
       msg.textContent = 'Não foi possível confirmar. Tente de novo.';
     };
-    gate(h('p', { class: 'muted' }, 'Toque para abrir com Face ID.'), h('button', { class: 'btn', type: 'button', onclick: unlock }, 'Abrir com Face ID'), msg);
+    gate(h('p', { class: 'muted' }, 'Se o Face ID não aparecer sozinho, toque no botão.'), h('button', { class: 'btn', type: 'button', onclick: unlock }, 'Abrir com Face ID'), msg);
+    // Chama o Face ID sozinho ao abrir (iPhone com iOS 17.4 ou mais novo permite).
+    setTimeout(() => {
+      void verifyFaceId().then((ok) => { if (ok) void open(code); });
+    }, 300);
     return;
   }
   await open(code);
