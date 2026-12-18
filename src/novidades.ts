@@ -12,7 +12,7 @@ export const NOVIDADES: Novidade[] = [
     data: '18/12/2026',
     itens: [
       'Patrimônio: ao registrar o investimento do mês, o app pergunta quanto cada um tem investido no total.',
-      'Nova curva do patrimônio do casal na tela Planejamento.',
+      'Nova curva do patrimônio do casal na tela Planejamento, com o quanto cresceu em % nos últimos 12 meses.',
       'Na tela Mês, o quadro Investimentos mostra o patrimônio anotado e deixa alterar.',
     ],
   },

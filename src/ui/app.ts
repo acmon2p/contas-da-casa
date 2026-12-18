@@ -638,8 +638,8 @@ export function startApp(root: HTMLElement, source: DataSource, options: AppOpti
       title,
       h('p', { class: 'muted small' }, `Total do casal em ${monthTitle(series.months[n - 1]!)}`),
       h('p', { class: 'mid' }, formatMoney(now)),
-      back > 0
-        ? h('p', { class: diff >= 0 ? 'small down' : 'small up' }, `${diff >= 0 ? '+' : '−'}${formatMoney(Math.abs(diff))} em ${back === 1 ? '1 mês' : `${back} meses`}`)
+      back > 0 && then > 0
+        ? h('p', { class: diff >= 0 ? 'small down' : 'small up' }, `${diff >= 0 ? '+' : '−'}${(Math.abs(diff) / then * 100).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}% ${back === 12 ? 'nos últimos 12 meses' : `em ${back === 1 ? '1 mês' : `${back} meses`}`}`)
         : null,
       PEOPLE.map((p) => h('p', { class: 'small' }, h('b', { class: personColor(p) }, name(p)), `: ${formatMoney(series.people[p][n - 1]!)}`)),
       lineChart(series.months.map(monthLabel), [
