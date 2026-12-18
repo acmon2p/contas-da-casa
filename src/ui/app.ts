@@ -561,7 +561,7 @@ export function startApp(root: HTMLElement, source: DataSource, options: AppOpti
           'div',
           { class: 'change-row' },
           h('span', null, billName),
-          h('span', { class: `small ${up ? 'up' : 'down'}` }, `${formatMoney(a)} → ${formatMoney(b)} ${up ? '▲' : '▼'}${a ? ` ${pct(Math.abs(b - a) / a, 0)}` : ''}`),
+          h('span', { class: `small ${up ? 'up' : 'down'}` }, `${formatMoney(a)} → ${formatMoney(b)} ${up ? '▲' : '▼'}${a ? ` ${pct(Math.abs(b - a) / a)}` : ''}`),
         ),
       );
     }
