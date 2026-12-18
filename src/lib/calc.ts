@@ -252,3 +252,42 @@ export function emergencyReserve(settings: Settings, id: string): Record<PersonI
   }
   return out;
 }
+
+/** Último patrimônio anotado por uma pessoa até um mês (inclusive). */
+export function latestWealth(months: Month[], person: PersonId, upTo: string): { monthId: string; cents: number } | null {
+  let found: { monthId: string; cents: number } | null = null;
+  for (const m of months) {
+    const w = m.wealth?.[person];
+    if (w && m.id <= upTo && (!found || m.id > found.monthId)) found = { monthId: m.id, cents: w.cents };
+  }
+  return found;
+}
+
+export interface WealthSeries {
+  months: string[];
+  people: Record<PersonId, number[]>;
+  total: number[];
+}
+
+/**
+ * Curva do patrimônio mês a mês, do primeiro mês com alguma anotação até `upTo`.
+ * Mês sem anotação repete o último valor da pessoa (o dinheiro não some).
+ */
+export function wealthSeries(months: Month[], upTo: string): WealthSeries {
+  const noted = months.filter((m) => m.id <= upTo && (m.wealth?.A || m.wealth?.G)).map((m) => m.id).sort();
+  const out: WealthSeries = { months: [], people: { A: [], G: [] }, total: [] };
+  if (!noted.length) return out;
+  const byId = new Map(months.map((m) => [m.id, m]));
+  const last: Record<PersonId, number> = { A: 0, G: 0 };
+  for (let id = noted[0]!; id <= upTo; id = addMonths(id, 1)) {
+    const m = byId.get(id);
+    for (const p of ['A', 'G'] as const) {
+      const w = m?.wealth?.[p];
+      if (w) last[p] = w.cents;
+      out.people[p].push(last[p]);
+    }
+    out.months.push(id);
+    out.total.push(last.A + last.G);
+  }
+  return out;
+}

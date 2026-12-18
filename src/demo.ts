@@ -70,6 +70,13 @@ export function demoData(): { settings: Settings; months: Month[] } {
       ],
       settlement: null,
       history: [],
+      // Patrimônio inventado: só anotado em alguns meses, para mostrar a curva.
+      wealth:
+        i >= 2 && i % 2 === 0
+          ? { A: { cents: 8_500_000 + i * 310_000, at: `${id}-05` }, G: { cents: 5_200_000 + i * 240_000 - (i === 6 ? 150_000 : 0), at: `${id}-06` } }
+          : i === 9
+            ? { A: { cents: 11_400_000, at: `${id}-05` } }
+            : {},
       updatedAt: '',
     };
     if (i < 8) {

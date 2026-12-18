@@ -1,6 +1,6 @@
 // "Peneira": tudo o que vem do banco passa por aqui antes de ser usado.
 // Valor estragado vira zero ou é ignorado, para um registro ruim não travar o app.
-import { MAX_CENTS } from './money';
+import { MAX_CENTS, MAX_WEALTH_CENTS } from './money';
 import type {
   BillDef,
   BillEntry,
@@ -25,8 +25,8 @@ function str(v: unknown, max = 200): string {
   return typeof v === 'string' ? v.slice(0, max) : '';
 }
 
-function cents(v: unknown): number {
-  return typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 && v <= MAX_CENTS ? v : 0;
+function cents(v: unknown, max: number = MAX_CENTS): number {
+  return typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 && v <= max ? v : 0;
 }
 
 function num(v: unknown, min: number, max: number, fallback: number): number {
@@ -116,7 +116,7 @@ export function sanitizeMonth(id: string, v: unknown): Month | null {
       ? [{ id: str(d.id, 40), person: p, kind, cents: cents(d.cents), lump: d.lump === true, comment: str(d.comment, 500), at: str(d.at, 40) }]
       : [];
   });
-  const types: HistoryEvent['type'][] = ['settled', 'unsettled', 'deposit', 'deposit-removed', 'month-cleared', 'imported'];
+  const types: HistoryEvent['type'][] = ['settled', 'unsettled', 'deposit', 'deposit-removed', 'month-cleared', 'imported', 'wealth'];
   const history: HistoryEvent[] = arr(o.history).flatMap((h) =>
     isObj(h) && types.includes(h.type as HistoryEvent['type'])
       ? [{ at: str(h.at, 40), type: h.type as HistoryEvent['type'], detail: str(h.detail, 300) }]
@@ -126,6 +126,12 @@ export function sanitizeMonth(id: string, v: unknown): Month | null {
   if (isObj(o.settlement) && str(o.settlement.at)) {
     settlement = { at: str(o.settlement.at, 40), amountCents: cents(o.settlement.amountCents), debtor: person(o.settlement.debtor) };
   }
+  const wealth: Month['wealth'] = {};
+  if (isObj(o.wealth))
+    for (const p of ['A', 'G'] as const) {
+      const w = o.wealth[p];
+      if (isObj(w)) wealth[p] = { cents: cents(w.cents, MAX_WEALTH_CENTS), at: str(w.at, 40) };
+    }
   return {
     id,
     proportion: { A: a, G: 1 - a },
@@ -134,6 +140,7 @@ export function sanitizeMonth(id: string, v: unknown): Month | null {
     deposits,
     settlement,
     history,
+    wealth,
     updatedAt: str(o.updatedAt, 40),
   };
 }

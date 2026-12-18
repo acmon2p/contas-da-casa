@@ -16,11 +16,13 @@ import {
   summarizeGoals,
   summarizeMonth,
   type MonthSummary,
+  latestWealth,
+  wealthSeries,
 } from '../lib/calc';
 import { exportWorkbook } from '../lib/export';
 import { NOVIDADES, VERSAO_ATUAL } from '../novidades';
 import modeloUrl from '../assets/modelo-planilha.xlsx?url';
-import { formatMoney, parseMoney } from '../lib/money';
+import { MAX_WEALTH_CENTS, formatMoney, parseMoney } from '../lib/money';
 import type { BillEntry, Deposit, Goal, Income, Month, PersonId, Settings } from '../lib/model';
 import { PEOPLE } from '../lib/model';
 import type { DataSource } from '../lib/source';
@@ -122,6 +124,50 @@ export function startApp(root: HTMLElement, source: DataSource, options: AppOpti
       dialog.showModal();
     });
   const monthById = (id: string) => months.find((m) => m.id === id) ?? null;
+
+  // Pergunta o patrimônio total da pessoa (logo depois do depósito de investimento, ou pelo botão).
+  const askWealth = (id: string, p: PersonId): Promise<void> =>
+    new Promise((resolve) => {
+      const before = latestWealth(months, p, id);
+      const current = monthById(id)?.wealth?.[p];
+      const input = h('input', { type: 'text', inputmode: 'decimal', placeholder: '0,00', 'aria-label': `Patrimônio de ${name(p)}`, value: current ? formatMoney(current.cents).replace(/^R\$\s*/, '') : '' });
+      const err = h('span', { class: 'field-error', role: 'alert' });
+      const dialog = h('dialog', { class: 'ask', 'aria-label': 'Patrimônio' });
+      const close = () => {
+        dialog.close();
+        dialog.remove();
+        resolve();
+      };
+      const saveIt = () => {
+        const c = parseMoney(input.value, MAX_WEALTH_CENTS);
+        if (c === null || c <= 0) {
+          err.textContent = 'Valor inválido';
+          return;
+        }
+        close();
+        void save(id, (cur) => {
+          cur.wealth = { ...(cur.wealth ?? {}), [p]: { cents: c, at: today() } };
+          cur.history.push({ at: new Date().toISOString(), type: 'wealth', detail: `${name(p)}: patrimônio ${formatMoney(c)}` });
+        });
+      };
+      dialog.append(
+        h('p', null, h('b', null, `Patrimônio de ${name(p)}`)),
+        h('p', { class: 'small' }, `Quanto ${name(p)} tem investido no total agora, já contando este depósito? Some todas as aplicações.`),
+        ...(before ? [h('p', { class: 'muted small' }, `Última anotação: ${formatMoney(before.cents)} em ${monthTitle(before.monthId)}.`)] : []),
+        h('div', { class: 'money' }, h('span', { class: 'prefix' }, 'R$'), input, err),
+        h('div', { class: 'row end' },
+          h('button', { class: 'btn ghost small', type: 'button', onclick: close }, 'Agora não'),
+          h('button', { class: 'btn small', type: 'button', onclick: saveIt }, 'Salvar'),
+        ),
+      );
+      input.addEventListener('keydown', (e) => e.key === 'Enter' && saveIt());
+      dialog.addEventListener('cancel', (e) => {
+        e.preventDefault();
+        close();
+      });
+      document.body.append(dialog);
+      dialog.showModal();
+    });
 
   const newMonth = (id: string): Month => {
     const version = settings ? incomeVersionFor(settings.incomeHistory, id) : null;
@@ -548,12 +594,13 @@ export function startApp(root: HTMLElement, source: DataSource, options: AppOpti
     );
   }
 
-  function registerDeposit(id: string, p: PersonId, kind: Deposit['kind'], cents: number) {
+  async function registerDeposit(id: string, p: PersonId, kind: Deposit['kind'], cents: number) {
     if (cents <= 0) return;
-    save(id, (cur) => {
+    await save(id, (cur) => {
       cur.deposits.push({ id: uid(), person: p, kind, cents, lump: false, comment: '', at: today() });
       cur.history.push({ at: new Date().toISOString(), type: 'deposit', detail: `${name(p)}: ${kind === 'investment' ? 'investimento' : 'metas'} ${formatMoney(cents)}` });
     });
+    if (kind === 'investment') await askWealth(id, p);
   }
 
   async function undoDeposits(id: string, p: PersonId, kind: Deposit['kind']) {
@@ -564,6 +611,44 @@ export function startApp(root: HTMLElement, source: DataSource, options: AppOpti
       cur.deposits = cur.deposits.filter((d) => !(d.person === p && d.kind === kind));
       cur.history.push({ at: new Date().toISOString(), type: 'deposit-removed', detail: `${name(p)}: estorno de ${formatMoney(total)} (${kind === 'investment' ? 'investimento' : 'metas'})` });
     });
+  }
+
+  function wealthLine(m: Month | null, p: PersonId): HTMLElement {
+    const w = m?.wealth?.[p];
+    return h(
+      'div',
+      { class: 'wealth-line' },
+      h('span', { class: 'small' }, w ? `Patrimônio anotado: ${formatMoney(w.cents)}` : h('span', { class: 'muted' }, 'Patrimônio não anotado neste mês')),
+      h('button', { class: 'btn ghost small', type: 'button', onclick: () => void askWealth(selected, p) }, w ? 'Alterar' : 'Anotar'),
+    );
+  }
+
+  function wealthCard(): HTMLElement {
+    const upTo = selected > currentMonthId() ? currentMonthId() : selected;
+    const series = wealthSeries(months, upTo);
+    const title = 'Patrimônio';
+    if (!series.months.length)
+      return card(title, h('p', { class: 'muted small' }, 'Ainda sem anotações. Ao registrar o investimento do mês, o app pergunta quanto cada um tem investido no total. Aos poucos, aparece aqui a curva de vocês.'));
+    const n = series.total.length;
+    const now = series.total[n - 1]!;
+    const back = n > 12 ? 12 : n - 1;
+    const then = series.total[n - 1 - back]!;
+    const diff = now - then;
+    return card(
+      title,
+      h('p', { class: 'muted small' }, `Total do casal em ${monthTitle(series.months[n - 1]!)}`),
+      h('p', { class: 'mid' }, formatMoney(now)),
+      back > 0
+        ? h('p', { class: diff >= 0 ? 'small down' : 'small up' }, `${diff >= 0 ? '+' : '−'}${formatMoney(Math.abs(diff))} em ${back === 1 ? '1 mês' : `${back} meses`}`)
+        : null,
+      PEOPLE.map((p) => h('p', { class: 'small' }, h('b', { class: personColor(p) }, name(p)), `: ${formatMoney(series.people[p][n - 1]!)}`)),
+      lineChart(series.months.map(monthLabel), [
+        { name: 'Total', color: '#6fd6a6', values: series.total },
+        { name: name('A'), color: '#6f9bff', values: series.people.A },
+        { name: name('G'), color: '#ffb066', values: series.people.G },
+      ]),
+      h('p', { class: 'muted small' }, 'O valor é o que cada um anota ao registrar o investimento. Mês sem anotação repete o último valor. Para corrigir, use o quadro Investimentos na tela Mês.'),
+    );
   }
 
   function whereCard(m: Month | null): HTMLElement | null {
@@ -799,6 +884,7 @@ export function startApp(root: HTMLElement, source: DataSource, options: AppOpti
         ),
         h('div', { class: 'deposit-form' }, h('div', { class: 'money' }, h('span', { class: 'prefix' }, 'R$'), amount), h('button', { class: 'btn ghost small', type: 'button', onclick: registerOther }, 'Outro valor')),
         err,
+        kind === 'investment' ? wealthLine(m, p) : null,
       );
     });
     const version = incomeVersionFor(settings!.incomeHistory, selected);
@@ -950,6 +1036,7 @@ export function startApp(root: HTMLElement, source: DataSource, options: AppOpti
     return h(
       'div',
       { class: 'stack' },
+      wealthCard(),
       card('Renda e proporção', ...incomeForm, h('label', { class: 'field' }, h('span', null, 'Vale a partir de'), from), h('button', { class: 'btn', type: 'button', onclick: saveIncome }, 'Salvar renda'), msg,
         h('p', { class: 'muted small' }, 'Os meses anteriores continuam com a proporção que tinham.')),
       card(

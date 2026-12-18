@@ -13,9 +13,11 @@ import {
   summarizeMonth,
   incomeVersionFor,
   emergencyReserve,
+  latestWealth,
+  wealthSeries,
 } from '../src/lib/calc';
 import type { Income, Month, Settings } from '../src/lib/model';
-import { formatMoney, parseMoney } from '../src/lib/money';
+import { MAX_WEALTH_CENTS, formatMoney, parseMoney } from '../src/lib/money';
 import { sanitizeMonth, sanitizeSettings } from '../src/lib/sanitize';
 import { generateCode, isValidCode, normalizeCode } from '../src/lib/secret';
 
@@ -213,6 +215,40 @@ describe('investimento e metas', () => {
   it('calcula a reserva de emergência', () => {
     // A: 84.000/12 = 7.000 por mês; 60% = 4.200; 6 meses = 25.200,00.
     expect(emergencyReserve(s, '2026-05').A).toBe(2_520_000);
+  });
+});
+
+describe('patrimônio', () => {
+  const mk = (id: string, wealth: Month['wealth']): Month => ({ id, proportion: { A: 0.5, G: 0.5 }, bills: {}, oneOff: [], deposits: [], settlement: null, history: [], wealth, updatedAt: '' });
+  const months = [
+    mk('2026-01', {}),
+    mk('2026-02', { A: { cents: 100_000, at: '2026-02-05' } }),
+    mk('2026-04', { A: { cents: 130_000, at: '2026-04-05' }, G: { cents: 50_000, at: '2026-04-06' } }),
+    mk('2026-05', { G: { cents: 55_000, at: '2026-05-06' } }),
+  ];
+  it('curva começa na 1ª anotação e repete o último valor nos meses sem anotação', () => {
+    const s = wealthSeries(months, '2026-06');
+    expect(s.months).toEqual(['2026-02', '2026-03', '2026-04', '2026-05', '2026-06']);
+    expect(s.people.A).toEqual([100_000, 100_000, 130_000, 130_000, 130_000]);
+    expect(s.people.G).toEqual([0, 0, 50_000, 55_000, 55_000]);
+    expect(s.total).toEqual([100_000, 100_000, 180_000, 185_000, 185_000]);
+  });
+  it('sem anotação, curva vazia; meses depois do limite ficam de fora', () => {
+    expect(wealthSeries([mk('2026-01', {})], '2026-03').months).toEqual([]);
+    expect(wealthSeries(months, '2026-03').total).toEqual([100_000, 100_000]);
+  });
+  it('última anotação de cada pessoa até um mês', () => {
+    expect(latestWealth(months, 'A', '2026-05')).toEqual({ monthId: '2026-04', cents: 130_000 });
+    expect(latestWealth(months, 'G', '2026-03')).toBeNull();
+  });
+  it('patrimônio aceita valores acima de 1 milhão (até 100 milhões)', () => {
+    expect(parseMoney('2.500.000,00')).toBeNull();
+    expect(parseMoney('2.500.000,00', MAX_WEALTH_CENTS)).toBe(250_000_000);
+    expect(sanitizeMonth('2026-05', { wealth: { A: { cents: 250_000_000, at: '' } } })!.wealth!.A!.cents).toBe(250_000_000);
+  });
+  it('peneira aceita só A e G, valores válidos', () => {
+    const m = sanitizeMonth('2026-05', { wealth: { A: { cents: 1234, at: '2026-05-01' }, G: { cents: -3 }, X: { cents: 9 } } });
+    expect(m!.wealth).toEqual({ A: { cents: 1234, at: '2026-05-01' }, G: { cents: 0, at: '' } });
   });
 });
 

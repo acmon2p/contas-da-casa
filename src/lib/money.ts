@@ -2,13 +2,15 @@
 
 /** Maior valor aceito em um campo: R$ 1.000.000,00. Serve para pegar erro de digitação. */
 export const MAX_CENTS = 100_000_000;
+/** Maior patrimônio aceito: R$ 100.000.000,00 (o patrimônio cresce muito mais que uma conta). */
+export const MAX_WEALTH_CENTS = 10_000_000_000;
 
 /**
  * Converte o que a pessoa digitou em centavos.
  * Aceita "1.500" (mil e quinhentos), "1.500,90", "25,9", "20+25,90", "R$ 10".
  * Devolve null se o texto não for um valor válido.
  */
-export function parseMoney(input: string): number | null {
+export function parseMoney(input: string, max: number = MAX_CENTS): number | null {
   const text = input.replace(/R\$/gi, '').replace(/\s+/g, '');
   if (text === '') return null;
   const parts = text.split('+');
@@ -19,7 +21,7 @@ export function parseMoney(input: string): number | null {
     if (cents === null) return null;
     total += cents;
   }
-  if (total > MAX_CENTS) return null;
+  if (total > max) return null;
   return total;
 }
 

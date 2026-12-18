@@ -82,9 +82,15 @@ export interface Deposit {
   at: string;
 }
 
+/** Patrimônio anotado: quanto a pessoa tem investido no total, num dia do mês. */
+export interface WealthEntry {
+  cents: number;
+  at: string;
+}
+
 export interface HistoryEvent {
   at: string;
-  type: 'settled' | 'unsettled' | 'deposit' | 'deposit-removed' | 'month-cleared' | 'imported';
+  type: 'settled' | 'unsettled' | 'deposit' | 'deposit-removed' | 'month-cleared' | 'imported' | 'wealth';
   detail: string;
 }
 
@@ -99,5 +105,7 @@ export interface Month {
   /** Acerto feito: data e o valor que foi acertado naquele momento. */
   settlement: { at: string; amountCents: number; debtor: PersonId | null } | null;
   history: HistoryEvent[];
+  /** Patrimônio total de cada um, anotado ao registrar o investimento. */
+  wealth?: Partial<Record<PersonId, WealthEntry>>;
   updatedAt: string;
 }

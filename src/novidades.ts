@@ -8,6 +8,15 @@ export interface Novidade {
 
 export const NOVIDADES: Novidade[] = [
   {
+    versao: '1.7',
+    data: '18/12/2026',
+    itens: [
+      'Patrimônio: ao registrar o investimento do mês, o app pergunta quanto cada um tem investido no total.',
+      'Nova curva do patrimônio do casal na tela Planejamento.',
+      'Na tela Mês, o quadro Investimentos mostra o patrimônio anotado e deixa alterar.',
+    ],
+  },
+  {
     versao: '1.6',
     data: '18/12/2026',
     itens: ['Versão e novidades agora ficam no fim da página Mais, logo acima de Segurança.'],
