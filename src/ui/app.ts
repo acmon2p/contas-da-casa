@@ -86,6 +86,7 @@ export function startApp(root: HTMLElement, source: DataSource, options: AppOpti
   const banner = h('div', { class: 'banner-area' });
   const nav = h('nav', { class: 'tabbar', 'aria-label': 'Menu' });
   document.documentElement.classList.add('shell');
+  fitScreenHeight();
   root.replaceChildren(
     h('header', { class: 'topbar' }, h('h1', null, 'Contas da Casa'), options.demo ? h('span', { class: 'demo-tag' }, 'Teste · dados inventados') : null),
     banner,
@@ -1112,4 +1113,29 @@ export function startApp(root: HTMLElement, source: DataSource, options: AppOpti
 
 function emptyIncome(): Income {
   return { grossSalary: 0, netFactor: 0.7, salariesPerYear: 13.3333, profitSharing: 0, profitSharingNetFactor: 0.8 };
+}
+
+/**
+ * Aberto pelo ícone no iPhone, o app ocupa a tela inteira, mas o iPhone às vezes
+ * informa uma altura menor (a barra de baixo ficava "flutuando").
+ * Nesse caso usamos a altura real da tela.
+ */
+function fitScreenHeight() {
+  const standalone = (navigator as { standalone?: boolean }).standalone === true;
+  if (!standalone) return;
+  const apply = () => {
+    const landscape = window.matchMedia('(orientation: landscape)').matches;
+    const tall = Math.max(screen.width, screen.height);
+    const short = Math.min(screen.width, screen.height);
+    const h = Math.max(window.innerHeight, landscape ? short : tall);
+    document.documentElement.style.setProperty('--app-h', `${h}px`);
+  };
+  apply();
+  // A página em si nunca rola (só o meio); se o iPhone deslocar, volta ao topo.
+  window.addEventListener('scroll', () => {
+    const typing = document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLSelectElement;
+    if (!typing && window.scrollY !== 0) window.scrollTo(0, 0);
+  });
+  window.addEventListener('resize', apply);
+  window.addEventListener('orientationchange', () => setTimeout(apply, 300));
 }
