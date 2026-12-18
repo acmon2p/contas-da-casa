@@ -85,6 +85,7 @@ export function startApp(root: HTMLElement, source: DataSource, options: AppOpti
   const main = h('main', { class: 'content', id: 'conteudo' });
   const banner = h('div', { class: 'banner-area' });
   const nav = h('nav', { class: 'tabbar', 'aria-label': 'Menu' });
+  document.documentElement.classList.add('shell');
   root.replaceChildren(
     h('header', { class: 'topbar' }, h('h1', null, 'Contas da Casa'), options.demo ? h('span', { class: 'demo-tag' }, 'Teste · dados inventados') : null),
     banner,
@@ -229,9 +230,8 @@ export function startApp(root: HTMLElement, source: DataSource, options: AppOpti
 
   function go(next: View) {
     view = next;
-    window.scrollTo(0, 0);
     render();
-    window.scrollTo(0, 0);
+    main.scrollTop = 0;
   }
 
   function renderNav() {
@@ -261,11 +261,11 @@ export function startApp(root: HTMLElement, source: DataSource, options: AppOpti
       main.replaceChildren(h('p', { class: 'muted center' }, 'Carregando…'));
       return;
     }
-    const y = window.scrollY;
+    const y = main.scrollTop;
     const content =
       view === 'home' ? homeView() : view === 'month' ? monthView() : view === 'plan' ? planView() : view === 'goals' ? goalsView() : view === 'history' ? historyView() : moreView();
     main.replaceChildren(content);
-    window.scrollTo(0, y);
+    main.scrollTop = y;
   }
 
   // ---------- Peças comuns ----------
