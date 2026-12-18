@@ -26,8 +26,6 @@ jobs:
         with:
           path: dist
   deploy:
-    # Publicar só manualmente até a autorização para publicar.
-    if: github.event_name == 'workflow_dispatch'
     needs: build
     runs-on: ubuntu-latest
     environment:
