@@ -18,6 +18,7 @@ import {
   type MonthSummary,
 } from '../lib/calc';
 import { exportWorkbook } from '../lib/export';
+import modeloUrl from '../assets/modelo-planilha.xlsx?url';
 import { formatMoney, parseMoney } from '../lib/money';
 import type { BillEntry, Deposit, Goal, Income, Month, PersonId, Settings } from '../lib/model';
 import { PEOPLE } from '../lib/model';
@@ -1067,10 +1068,30 @@ export function startApp(root: HTMLElement, source: DataSource, options: AppOpti
 
   // ---------- Mais ----------
 
+  // O molde do Excel é baixado antes, para o botão "Compartilhar" do iPhone funcionar no toque.
+  let template: Promise<Uint8Array> | null = null;
+  const loadTemplate = () =>
+    (template ??= fetch(modeloUrl)
+      .then((r) => {
+        if (!r.ok) throw new Error('molde');
+        return r.arrayBuffer();
+      })
+      .then((b) => new Uint8Array(b))
+      .catch((e) => {
+        template = null;
+        throw e;
+      }));
+
   async function downloadExcel() {
     if (!settings) return;
-    const today = currentMonthId();
-    const bytes = exportWorkbook(settings, months, today);
+    let bytes: Uint8Array;
+    try {
+      bytes = exportWorkbook(await loadTemplate(), settings, months, currentMonthId());
+    } catch {
+      error = 'Não consegui montar o Excel. Confira a internet e tente de novo.';
+      renderBanner();
+      return;
+    }
     const fileName = `contas-da-casa-${new Date().toISOString().slice(0, 10)}.xlsx`;
     const type = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
     const file = new File([bytes as BlobPart], fileName, { type });
@@ -1093,6 +1114,7 @@ export function startApp(root: HTMLElement, source: DataSource, options: AppOpti
   }
 
   function moreView(): HTMLElement {
+    void loadTemplate().catch(() => undefined);
     const codeBox = h('code', { class: 'code' }, '••••••••');
     let shown = false;
     const faceBtn = options.faceId

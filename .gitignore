@@ -8,3 +8,6 @@ dist/
 firestore.rules
 backups/
 dados-reais/
+
+# Molde do Excel: só estrutura, sem valores (gerado por dados-reais/criar-modelo.py)
+!src/assets/modelo-planilha.xlsx

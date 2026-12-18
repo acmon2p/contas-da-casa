@@ -1,292 +1,444 @@
-// Exportação para Excel: abas Contas, Investimentos e Metas, no formato da planilha original.
-import {
-  annualSliceTarget,
-  depositsInFiscalYear,
-  fiscalYearOf,
-  incomeVersionFor,
-  parseMonthId,
-  summarizeMonth,
-} from './calc';
+// Exportação para Excel a partir do MOLDE da planilha original (src/assets/modelo-planilha.xlsx).
+// O molde tem só a estrutura (rótulos, fórmulas, cores, larguras); aqui entram os dados do app.
+// Também gravamos o resultado das fórmulas principais, para o arquivo aparecer certo
+// mesmo em visualizadores que não recalculam (ex.: pré-visualização do iPhone).
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
+import { currentMonthId, fiscalYearMonths, fiscalYearOf, incomeVersionFor, parseMonthId } from './calc';
 import type { Month, PersonId, Settings } from './model';
-import { formatMoney } from './money';
-import { buildXlsx, colName, S, Sheet } from './xlsx';
 
 const MONTHS = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+const SHORT = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
 const reais = (cents: number) => Math.round(cents) / 100;
-const monthName = (id: string) => MONTHS[parseMonthId(id).month - 1]!;
-const fyLabel = (fy: number) => `mar/${fy} a fev/${fy + 1}`;
 
-export function contasSheet(settings: Settings, months: Month[]): Sheet {
-  const sh = new Sheet('Contas');
-  const name = (p: PersonId) => settings.names[p];
-  // Contas fixas: as ativas e as que aparecem em algum mês.
-  const used = new Set(months.flatMap((m) => Object.keys(m.bills)));
-  const bills = settings.bills.filter((b) => b.active || used.has(b.id));
-
-  // Cabeçalho da tabela (linha 6), como na planilha: valor e "quem pagou" lado a lado.
-  const header = 6;
-  sh.set(`B${header}`, 'Ano', S.header).set(`C${header}`, 'Mês', S.header);
-  let col = 4;
-  const valueCols: string[] = [];
-  for (const b of bills) {
-    sh.set(`${colName(col)}${header}`, b.name, S.header).width(colName(col), 14);
-    sh.set(`${colName(col + 1)}${header}`, 'Quem pagou', S.header).width(colName(col + 1), 11);
-    valueCols.push(colName(col));
-    col += 2;
-  }
-  const oneOffCol = colName(col);
-  sh.set(`${oneOffCol}${header}`, 'Pontuais', S.header).width(oneOffCol, 14);
-  sh.set(`${colName(col + 1)}${header}`, 'Quais', S.header).width(colName(col + 1), 30);
-  valueCols.push(oneOffCol);
-  col += 2;
-  const totalCol = colName(col);
-  const settledCol = colName(col + 1);
-  const resultCol = colName(col + 2);
-  sh.set(`${totalCol}${header}`, 'TOTAL', S.header).width(totalCol, 14);
-  sh.set(`${settledCol}${header}`, 'Acerto feito em', S.header).width(settledCol, 15);
-  sh.set(`${resultCol}${header}`, 'Acerto', S.header).width(resultCol, 34);
-  sh.width('B', 8).width('C', 12);
-
-  // Mais recente primeiro, como na planilha.
-  const sorted = [...months].sort((a, b) => b.id.localeCompare(a.id));
-  sorted.forEach((m, i) => {
-    const r = header + 1 + i;
-    sh.set(`B${r}`, parseMonthId(m.id).year).set(`C${r}`, monthName(m.id));
-    bills.forEach((b, j) => {
-      const e = m.bills[b.id];
-      const vc = valueCols[j]!;
-      const pc = colName(colIndexOf(vc) + 1);
-      if (e && e.cents > 0) sh.set(`${vc}${r}`, reais(e.cents), S.money);
-      if (e?.paidBy) sh.set(`${pc}${r}`, e.paidBy);
-    });
-    const ones = m.oneOff.filter((o) => o.cents > 0);
-    if (ones.length) {
-      sh.set(`${oneOffCol}${r}`, reais(ones.reduce((s, o) => s + o.cents, 0)), S.money);
-      sh.set(
-        `${colName(colIndexOf(oneOffCol) + 1)}${r}`,
-        ones.map((o) => `${o.name} (${o.paidBy ?? 'sem quem pagou'})`).join('; '),
-      );
-    }
-    sh.formula(`${totalCol}${r}`, `SUM(${valueCols.map((c) => `${c}${r}`).join(',')})`, S.money);
-    if (m.settlement) {
-      sh.set(`${settledCol}${r}`, m.settlement.at.slice(0, 10));
-      const st = m.settlement;
-      sh.set(
-        `${resultCol}${r}`,
-        st.debtor ? `${name(st.debtor)} pagou ${formatMoney(st.amountCents)} para ${name(st.debtor === 'A' ? 'G' : 'A')}` : 'Sem diferença',
-      );
-    }
-  });
-
-  // Quadro do acerto do mês mais recente (O2:R4 na planilha).
-  const latest = sorted[0];
-  if (latest) {
-    const s = summarizeMonth(latest, settings);
-    const firstRow = header + 1;
-    sh.set('O1', `Acerto de ${monthName(latest.id)} ${parseMonthId(latest.id).year}`, S.bold);
-    sh.set('P2', 'Proporção', S.header).set('Q2', 'Pago', S.header).set('R2', 'Receber (+) / pagar (-)', S.header);
-    (['A', 'G'] as PersonId[]).forEach((p, i) => {
-      const r = 3 + i;
-      sh.set(`O${r}`, name(p), S.bold);
-      sh.set(`P${r}`, latest.proportion[p], S.percent);
-      sh.set(`Q${r}`, reais(s.paid[p]), S.money);
-      sh.formula(`R${r}`, `Q${r}-P${r}*(Q3+Q4)`, S.money);
-    });
-    sh.set('O5', `Só entram no acerto as contas com quem pagou (linha ${firstRow}).`);
-    sh.width('O', 12).width('P', 11).width('Q', 13).width('R', 22);
-  }
-  return sh;
+export function escapeXml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
 }
+/** Texto digitado nunca vira fórmula ao abrir no Excel. */
+const safeText = (t: string) => (/^[=+\-@\t\r]/.test(t) ? `'${t}` : t);
 
-function colIndexOf(col: string): number {
+export function colName(index: number): string {
+  let s = '';
+  let n = index;
+  while (n > 0) {
+    const r = (n - 1) % 26;
+    s = String.fromCharCode(65 + r) + s;
+    n = Math.floor((n - 1) / 26);
+  }
+  return s;
+}
+function colIndex(col: string): number {
   let n = 0;
   for (const ch of col) n = n * 26 + (ch.charCodeAt(0) - 64);
   return n;
 }
+function splitRef(ref: string): { col: number; row: number } {
+  const m = /^([A-Z]+)(\d+)$/.exec(ref);
+  if (!m) throw new Error(`Célula inválida: ${ref}`);
+  return { col: colIndex(m[1]!), row: Number(m[2]) };
+}
 
-export function investimentosSheet(settings: Settings, months: Month[], today: string): Sheet {
-  const sh = new Sheet('Investimentos');
-  const name = (p: PersonId) => settings.names[p];
-  const version = incomeVersionFor(settings.incomeHistory, today) ?? settings.incomeHistory[settings.incomeHistory.length - 1];
+interface XCell {
+  col: number;
+  style: string;
+  type: string;
+  extra: string;
+  body: string;
+}
 
-  // Renda (bloco L18:P27 da planilha), com as fórmulas visíveis.
-  sh.set('L17', `Renda (vale a partir de ${version ? monthName(version.from) + ' ' + parseMonthId(version.from).year : '-'})`, S.title);
-  sh.set('M18', name('A'), S.header).set('O18', name('G'), S.header);
-  const rows: [number, string][] = [
-    [19, 'Salário bruto'],
-    [20, 'Parte líquida do salário'],
-    [21, 'Salário líquido mensal'],
-    [22, 'Quantidade de salários (com 13º e 1/3 de férias)'],
-    [23, 'Participação nos lucros (PL) bruta'],
-    [24, 'Parte líquida da PL'],
-    [25, 'Salário líquido anual'],
-    [26, 'PL líquida'],
-    [27, 'Líquido anual cada'],
-    [28, 'Porcentagem do total (proporção)'],
-    [29, 'Equivalente líquido mensal'],
-  ];
-  for (const [r, label] of rows) sh.set(`L${r}`, label);
-  if (version) {
-    (['M', 'O'] as const).forEach((c, i) => {
-      const inc = version.people[i === 0 ? 'A' : 'G'];
-      sh.set(`${c}19`, reais(inc.grossSalary), S.money);
-      sh.set(`${c}20`, inc.netFactor, S.percent);
-      sh.formula(`${c}21`, `${c}19*${c}20`, S.money);
-      sh.set(`${c}22`, inc.salariesPerYear);
-      sh.set(`${c}23`, reais(inc.profitSharing), S.money);
-      sh.set(`${c}24`, inc.profitSharingNetFactor, S.percent);
-      sh.formula(`${c}25`, `${c}21*${c}22`, S.money);
-      sh.formula(`${c}26`, `${c}23*${c}24`, S.money);
-      sh.formula(`${c}27`, `${c}25+${c}26`, S.boldMoney);
-      sh.formula(`${c}28`, `${c}27/($M$27+$O$27)`, S.percent);
-      sh.formula(`${c}29`, `${c}27/12`, S.money);
-    });
-  }
-  sh.set('L30', 'Total líquido anual', S.bold).formula('M30', 'M27+O27', S.boldMoney);
-
-  // Orçamento (bloco M8:T15).
-  sh.set('M7', 'Orçamento do ano', S.title);
-  sh.set('M8', 'Fatia', S.header).set('O8', '% da renda', S.header).set('P8', 'Total no ano', S.header);
-  sh.set('Q8', name('A'), S.header).set('R8', name('G'), S.header).set('S8', 'Por mês (total)', S.header);
-  settings.budget.forEach((b, i) => {
-    const r = 9 + i;
-    sh.set(`M${r}`, b.name);
-    sh.set(`O${r}`, b.basisPoints / 10000, S.percent);
-    sh.formula(`P${r}`, `O${r}*$M$30`, S.money);
-    sh.formula(`Q${r}`, `O${r}*$M$27`, S.money);
-    sh.formula(`R${r}`, `O${r}*$O$27`, S.money);
-    sh.formula(`S${r}`, `P${r}/12`, S.money);
-  });
-  const last = 8 + settings.budget.length;
-  const tr = last + 1;
-  sh.set(`M${tr}`, 'Total', S.bold);
-  for (const c of ['O', 'P', 'Q', 'R', 'S']) sh.formula(`${c}${tr}`, `SUM(${c}9:${c}${last})`, c === 'O' ? S.percent : S.boldMoney);
-
-  // Reserva de emergência (abaixo da renda).
-  sh.set('L32', 'Reserva de emergência (meses de gastos)', S.bold).set('M32', settings.emergencyMonths);
-  const costRows = settings.budget
-    .map((b, i) => ({ id: b.id, r: 9 + i }))
-    .filter((x) => ['custos', 'conforto', 'prazeres'].includes(x.id))
-    .map((x) => `S${x.r}`);
-  sh.set('L33', 'Reserva total / de cada');
-  if (costRows.length) {
-    sh.formula('M33', `M32*(${costRows.join('+')})*M28`, S.money);
-    sh.formula('O33', `M32*(${costRows.join('+')})*O28`, S.money);
-    sh.formula('P33', 'M33+O33', S.boldMoney);
-  }
-
-  // Aportes registrados no app, por ano fiscal (a planilha não tinha esse registro).
-  sh.set('B2', 'Aportes registrados', S.title);
-  sh.set('B3', 'Mês', S.header).set('C3', 'Pessoa', S.header).set('D3', 'Para', S.header).set('E3', 'Valor', S.header);
-  sh.set('F3', 'De uma vez', S.header).set('G3', 'Comentário', S.header).set('H3', 'Ano fiscal', S.header);
-  let r = 4;
-  const deps = [...months]
-    .sort((a, b) => a.id.localeCompare(b.id))
-    .flatMap((m) => m.deposits.map((d) => ({ m, d })));
-  for (const { m, d } of deps) {
-    sh.set(`B${r}`, `${monthName(m.id)} ${parseMonthId(m.id).year}`);
-    sh.set(`C${r}`, name(d.person));
-    sh.set(`D${r}`, d.kind === 'investment' ? 'Investimentos' : 'Metas');
-    sh.set(`E${r}`, reais(d.cents), S.money);
-    sh.set(`F${r}`, d.lump ? 'Sim' : 'Não');
-    sh.set(`G${r}`, d.comment);
-    sh.set(`H${r}`, fyLabel(fiscalYearOf(m.id)));
-    r++;
-  }
-  if (!deps.length) sh.set('B4', 'Nenhum aporte registrado ainda.');
-
-  // Resumo do ano fiscal atual: meta x feito.
-  const fy = fiscalYearOf(today);
-  const sr = Math.max(r + 2, 24);
-  sh.set(`B${sr}`, `Ano fiscal ${fyLabel(fy)}`, S.title);
-  sh.set(`B${sr + 1}`, '', S.header).set(`C${sr + 1}`, 'Meta do ano', S.header).set(`D${sr + 1}`, 'Já feito', S.header).set(`E${sr + 1}`, 'Falta', S.header);
-  if (version) {
-    const rowsSum: [string, 'investment' | 'goals', string][] = [
-      ['investimentos', 'investment', 'Investimentos'],
-      ['metas', 'goals', 'Metas'],
-    ];
-    let k = sr + 2;
-    for (const [slice, kind, label] of rowsSum) {
-      const bp = settings.budget.find((b) => b.id === slice)?.basisPoints ?? 0;
-      const target = annualSliceTarget(version, bp);
-      const done = depositsInFiscalYear(months, fy, kind);
-      for (const p of ['A', 'G'] as PersonId[]) {
-        sh.set(`B${k}`, `${label} · ${name(p)}`);
-        sh.set(`C${k}`, reais(target[p]), S.money);
-        sh.set(`D${k}`, reais(done[p]), S.money);
-        sh.formula(`E${k}`, `MAX(0,C${k}-D${k})`, S.money);
-        k++;
+/** Edita a parte <sheetData> de uma aba, mantendo os estilos do molde. */
+class SheetXml {
+  private rows = new Map<number, { attrs: string; cells: Map<number, XCell> }>();
+  private before: string;
+  private after: string;
+  constructor(xml: string) {
+    const start = xml.indexOf('<sheetData');
+    if (start < 0) throw new Error('Aba sem dados');
+    const end = xml.indexOf('</sheetData>');
+    this.before = xml.slice(0, start);
+    if (end < 0) {
+      this.after = xml.slice(xml.indexOf('/>', start) + 2);
+      return;
+    }
+    this.after = xml.slice(end + '</sheetData>'.length);
+    const inner = xml.slice(xml.indexOf('>', start) + 1, end);
+    const rowRe = /<row ([^>]*?)(\/>|>([\s\S]*?)<\/row>)/g;
+    let m: RegExpExecArray | null;
+    while ((m = rowRe.exec(inner))) {
+      const attrs = m[1]!.replace(/\s*spans="[^"]*"/, '');
+      const r = Number(/r="(\d+)"/.exec(attrs)![1]);
+      const cells = new Map<number, XCell>();
+      const cellRe = /<c ([^>]*?)(\/>|>([\s\S]*?)<\/c>)/g;
+      let c: RegExpExecArray | null;
+      while ((c = cellRe.exec(m[3] ?? ''))) {
+        const a = c[1]!;
+        const col = splitRef(/r="([A-Z]+\d+)"/.exec(a)![1]!).col;
+        cells.set(col, {
+          col,
+          style: /\ss="(\d+)"/.exec(a)?.[1] ?? '',
+          type: /\st="(\w+)"/.exec(a)?.[1] ?? '',
+          extra: /\scm="\d+"/.exec(a)?.[0] ?? '',
+          body: c[3] ?? '',
+        });
       }
+      this.rows.set(r, { attrs, cells });
     }
   }
-
-  // Histórico de renda.
-  const hr = 36;
-  sh.set(`L${hr}`, 'Histórico de renda', S.title);
-  sh.set(`L${hr + 1}`, 'Vale a partir de', S.header).set(`M${hr + 1}`, `Salário ${name('A')}`, S.header).set(`N${hr + 1}`, `PL ${name('A')}`, S.header);
-  sh.set(`O${hr + 1}`, `Salário ${name('G')}`, S.header).set(`P${hr + 1}`, `PL ${name('G')}`, S.header);
-  settings.incomeHistory.forEach((v, i) => {
-    const row = hr + 2 + i;
-    sh.set(`L${row}`, `${monthName(v.from)} ${parseMonthId(v.from).year}`);
-    sh.set(`M${row}`, reais(v.people.A.grossSalary), S.money).set(`N${row}`, reais(v.people.A.profitSharing), S.money);
-    sh.set(`O${row}`, reais(v.people.G.grossSalary), S.money).set(`P${row}`, reais(v.people.G.profitSharing), S.money);
-  });
-
-  sh.width('B', 22).width('C', 14).width('D', 14).width('E', 14).width('F', 11).width('G', 34).width('H', 18);
-  sh.width('L', 40).width('M', 16).width('N', 14).width('O', 16).width('P', 16).width('Q', 14).width('R', 14).width('S', 15);
-  return sh;
-}
-
-export function metasSheet(settings: Settings, months: Month[], today: string): Sheet {
-  const sh = new Sheet('Metas');
-  const name = (p: PersonId) => settings.names[p];
-  const fy = fiscalYearOf(today);
-  sh.set('A1', 'O dinheiro das metas vem da fatia "Metas" do orçamento (aba Investimentos).');
-
-  // Bloco B3:F4 da planilha: limite do ano e quanto falta planejar.
-  sh.set('B3', `Metas ${fyLabel(fy)}`, S.title).set('C3', name('A'), S.header).set('D3', name('G'), S.header).set('E3', 'Total', S.header).set('F3', 'Falta planejar', S.header);
-  const metasRow = settings.budget.findIndex((b) => b.id === 'metas');
-  sh.set('B4', 'Parte de cada (limite do ano)');
-  if (metasRow >= 0) {
-    sh.formula('C4', `Investimentos!Q${9 + metasRow}`, S.money);
-    sh.formula('D4', `Investimentos!R${9 + metasRow}`, S.money);
-    sh.formula('E4', `C4+D4`, S.boldMoney);
+  private cell(ref: string): XCell {
+    const { col, row } = splitRef(ref);
+    if (!this.rows.has(row)) this.rows.set(row, { attrs: `r="${row}"`, cells: new Map() });
+    const cells = this.rows.get(row)!.cells;
+    if (!cells.has(col)) cells.set(col, { col, style: '', type: '', extra: '', body: '' });
+    return cells.get(col)!;
   }
-  const goals = settings.goals.filter((g) => g.fiscalYear === fy);
-  const lastGoalCol = colName(7 + Math.max(goals.length, 1) - 1);
-  sh.formula('F4', `E4-SUM(G8:${lastGoalCol}8)`, S.boldMoney);
-
-  // Dinheiro já separado no ano (registrado no app).
-  const done = depositsInFiscalYear(months, fy, 'goals');
-  sh.set('B6', 'Já separado no ano').set('C6', reais(done.A), S.money).set('D6', reais(done.G), S.money).formula('E6', 'C6+D6', S.money);
-  sh.set('B7', 'Falta separar').formula('C7', 'MAX(0,C4-C6)', S.money).formula('D7', 'MAX(0,D4-D6)', S.money).formula('E7', 'C7+D7', S.money);
-
-  // Metas lado a lado (G7 em diante), como na planilha.
-  sh.set('F8', 'Valor', S.bold).set('F9', name('A')).set('F10', name('G')).set('F11', 'Gasto?');
-  goals.forEach((g, i) => {
-    const c = colName(7 + i);
-    sh.set(`${c}7`, g.name, S.header).width(c, 16);
-    sh.set(`${c}8`, reais(g.cents), S.boldMoney);
-    sh.formula(`${c}9`, `Investimentos!$M$28*${c}8`, S.money);
-    sh.formula(`${c}10`, `Investimentos!$O$28*${c}8`, S.money);
-    sh.set(`${c}11`, g.spent ? 'Sim' : 'Não');
-  });
-  if (!goals.length) sh.set('G7', 'Nenhuma meta neste ano.');
-
-  // Todas as metas, de todos os anos.
-  sh.set('B14', 'Todas as metas', S.title);
-  sh.set('B15', 'Ano fiscal', S.header).set('C15', 'Meta', S.header).set('D15', 'Valor', S.header).set('E15', 'Gasto?', S.header);
-  [...settings.goals]
-    .sort((a, b) => a.fiscalYear - b.fiscalYear || a.name.localeCompare(b.name))
-    .forEach((g, i) => {
-      const r = 16 + i;
-      sh.set(`B${r}`, fyLabel(g.fiscalYear)).set(`C${r}`, g.name).set(`D${r}`, reais(g.cents), S.money).set(`E${r}`, g.spent ? 'Sim' : 'Não');
-    });
-  sh.width('A', 3).width('B', 30).width('C', 22).width('D', 16).width('E', 14).width('F', 16);
-  return sh;
+  style(ref: string): string {
+    const { col, row } = splitRef(ref);
+    return this.rows.get(row)?.cells.get(col)?.style ?? '';
+  }
+  setStyle(ref: string, style: string): this {
+    if (style) this.cell(ref).style = style;
+    return this;
+  }
+  text(ref: string, t: string | null | undefined): this {
+    const c = this.cell(ref);
+    c.extra = '';
+    c.type = t ? 'inlineStr' : '';
+    c.body = t ? `<is><t xml:space="preserve">${escapeXml(safeText(t))}</t></is>` : '';
+    return this;
+  }
+  num(ref: string, n: number | null | undefined): this {
+    const c = this.cell(ref);
+    c.type = '';
+    c.extra = '';
+    c.body = n === null || n === undefined || !Number.isFinite(n) ? '' : `<v>${n}</v>`;
+    return this;
+  }
+  /** Fórmula (sem "="), com o resultado já calculado quando der. */
+  formula(ref: string, f: string, value?: number | null): this {
+    const c = this.cell(ref);
+    c.type = '';
+    c.body = `<f>${escapeXml(f)}</f>` + (value !== undefined && value !== null && Number.isFinite(value) ? `<v>${value}</v>` : '');
+    return this;
+  }
+  /** Acrescenta o resultado a uma fórmula que já está no molde. */
+  cache(ref: string, value: number | null | undefined): this {
+    const c = this.cell(ref);
+    if (!c.body.includes('<f') || value === null || value === undefined || !Number.isFinite(value)) return this;
+    c.body = c.body.replace(/<v>[^<]*<\/v>/, '') + `<v>${value}</v>`;
+    return this;
+  }
+  appendFormula(ref: string, extra: string): this {
+    const c = this.cell(ref);
+    c.body = c.body.replace(/<\/f>/, `${escapeXml(extra)}</f>`);
+    return this;
+  }
+  hasFormula(ref: string): boolean {
+    const { col, row } = splitRef(ref);
+    return !!this.rows.get(row)?.cells.get(col)?.body.includes('<f');
+  }
+  toString(): string {
+    const rows = [...this.rows.entries()]
+      .sort((a, b) => a[0] - b[0])
+      .map(([r, { attrs, cells }]) => {
+        const cs = [...cells.values()]
+          .sort((a, b) => a.col - b.col)
+          .map((c) => {
+            const ref = `${colName(c.col)}${r}`;
+            const s = c.style ? ` s="${c.style}"` : '';
+            const t = c.type ? ` t="${c.type}"` : '';
+            return c.body ? `<c r="${ref}"${s}${t}${c.extra}>${c.body}</c>` : `<c r="${ref}"${s}/>`;
+          })
+          .join('');
+        return `<row ${attrs}>${cs}</row>`;
+      })
+      .join('');
+    return `${this.before}<sheetData>${rows}</sheetData>${this.after}`;
+  }
 }
 
-/** Arquivo Excel completo, pronto para baixar. */
-export function exportWorkbook(settings: Settings, months: Month[], today: string): Uint8Array {
-  return buildXlsx([contasSheet(settings, months), investimentosSheet(settings, months, today), metasSheet(settings, months, today)]);
+/** Colunas da tabela de contas no molde: [valor, quem pagou]. */
+const BILL_COLUMNS: Record<string, [string, string]> = {
+  aluguel: ['D', 'E'],
+  cartao: ['F', 'G'],
+  luz: ['H', 'I'],
+  gas: ['J', 'K'],
+  internet: ['L', 'M'],
+};
+
+type Values = Record<string, number>;
+const money = (n: number) => n.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+export function exportWorkbook(template: Uint8Array, settings: Settings, months: Month[], today: string = currentMonthId()): Uint8Array {
+  const files = unzipSync(template);
+  const names = settings.names;
+  const read = (path: string) =>
+    strFromU8(files[path]!)
+      .replace(/\{A\}/g, escapeXml(names.A))
+      .replace(/\{G\}/g, escapeXml(names.G));
+
+  const inv = new SheetXml(read('xl/worksheets/sheet1.xml'));
+  const contas = new SheetXml(read('xl/worksheets/sheet2.xml'));
+  const metas = new SheetXml(read('xl/worksheets/sheet3.xml'));
+  let table = read('xl/tables/table1.xml');
+
+  // ---------- Investimentos: renda ----------
+  const version = incomeVersionFor(settings.incomeHistory, today) ?? settings.incomeHistory[settings.incomeHistory.length - 1];
+  const I: Values = {};
+  if (version) {
+    const a = version.people.A;
+    const g = version.people.G;
+    const gA = reais(a.grossSalary);
+    const gG = reais(g.grossSalary);
+    const plA = a.grossSalary > 0 ? a.profitSharing / a.grossSalary : 0;
+    const plG = g.grossSalary > 0 ? g.profitSharing / g.grossSalary : 0;
+    inv.num('M19', gA).num('O19', gG);
+    inv.formula('M20', `${a.netFactor}*M19`).formula('O20', `${g.netFactor}*O19`);
+    inv.num('M21', a.salariesPerYear).num('N21', plA).num('O21', g.salariesPerYear).num('P21', plG);
+    inv.formula('M22', `M19*M21*${a.netFactor}`).formula('N22', `M19*N21*${a.profitSharingNetFactor}`);
+    inv.formula('P22', `P21*O19*${g.profitSharingNetFactor}`);
+    Object.assign(I, {
+      M19: gA,
+      O19: gG,
+      N19: gA * plA,
+      P19: plG * gG,
+      M20: a.netFactor * gA,
+      O20: g.netFactor * gG,
+      M22: gA * a.salariesPerYear * a.netFactor,
+      N22: gA * plA * a.profitSharingNetFactor,
+      O22: g.netFactor * gG * g.salariesPerYear,
+      P22: plG * gG * g.profitSharingNetFactor,
+    });
+  }
+  I.M25 = (I.M22 ?? 0) + (I.N22 ?? 0);
+  I.O25 = (I.O22 ?? 0) + (I.P22 ?? 0);
+  I.M27 = I.M25 + I.O25;
+  I.M24 = I.M27 ? I.M25 / I.M27 : 0;
+  I.O24 = I.M27 ? I.O25 / I.M27 : 0;
+  I.M26 = I.M25 / 12;
+  I.O26 = I.O25 / 12;
+  for (const c of ['M', 'N', 'O', 'P']) I[`${c}23`] = I.M27 ? (I[`${c}22`] ?? 0) / I.M27 : 0;
+  I.N3 = I.M19 ?? 0;
+  I.O3 = I.M26;
+  I.N4 = I.O19 ?? 0;
+  I.O4 = I.O26;
+  I.N5 = I.N3 + I.N4;
+  I.O5 = I.O3 + I.O4;
+  I.P3 = I.O5 ? I.O3 / I.O5 : 0;
+  I.P4 = I.O5 ? I.O4 / I.O5 : 0;
+  I.P5 = I.P3 + I.P4;
+  I.Q3 = 0;
+  I.Q4 = 0;
+  I.C3 = I.N5;
+  I.C4 = I.O5;
+
+  // ---------- Investimentos: orçamento (linhas 9 a 14, na ordem da planilha) ----------
+  const order = ['investimentos', 'custos', 'conforto', 'metas', 'prazeres', 'conhecimento'];
+  const pct = (id: string) => (settings.budget.find((b) => b.id === id)?.basisPoints ?? 0) / 10000;
+  order.forEach((id, i) => {
+    const r = 9 + i;
+    inv.num(`O${r}`, pct(id));
+    I[`O${r}`] = pct(id);
+    I[`N${r}`] = pct(id) * I.O5!;
+    I[`P${r}`] = I.P3! * I[`N${r}`]!;
+    I[`R${r}`] = I.P4! * I[`N${r}`]!;
+    I[`T${r}`] = pct(id) * I.M27!;
+    I[`Q${r}`] = I[`P${r}`]!;
+    I[`S${r}`] = I[`R${r}`]!;
+  });
+  inv.num('C18', settings.emergencyMonths);
+  const lastRent = [...months].sort((x, y) => y.id.localeCompare(x.id)).find((m) => (m.bills.aluguel?.cents ?? 0) > 0);
+  const rent = lastRent ? reais(lastRent.bills.aluguel!.cents) : 0;
+  inv.num('C2', lastRent ? rent : null);
+  I.C5 = I.C4! - rent;
+  I.D13 = I.N10! - rent;
+
+  // ---------- Metas (vem antes: Q9 e S12 usam Metas!C12 e D12) ----------
+  const M: Values = {};
+  M.E4 = I.T12!;
+  M.C4 = I.P3! * M.E4;
+  M.D4 = I.P4! * M.E4;
+  M.C6 = I.M20 ?? 0;
+  M.D6 = I.O20 ?? 0;
+  M.C7 = M.C6 / 3;
+  M.D7 = M.D6 / 3;
+  M.C8 = I.N22 ?? 0;
+  M.D8 = I.P22 ?? 0;
+  M.C9 = M.C6 + M.C7 + M.C8;
+  M.D9 = M.D6 + M.D7 + M.D8;
+  M.C11 = M.C9 - M.C4;
+  M.D11 = M.D9 - M.D4;
+  M.C12 = M.C11 / 12;
+  M.D12 = M.D11 / 12;
+  M.D15 = M.C8 - M.C4;
+
+  I.Q9 = I.P9! - M.C12;
+  I.Q12 = 0;
+  I.S12 = -M.D12;
+  for (const c of ['N', 'O', 'P', 'Q', 'R', 'S', 'T']) {
+    let sum = 0;
+    for (let r = 9; r <= 14; r++) sum += I[`${c}${r}`] ?? 0;
+    I[`${c}15`] = sum;
+  }
+  I.U13 = I.S9! + I.S10! + I.S11! + I.S12!;
+  I.B19 = settings.emergencyMonths * (I.N10! + I.N11! + I.N13!);
+  I.C19 = I.P3! * I.B19;
+  I.D19 = I.P4! * I.B19;
+  I.S19 = I.T12! * I.M24;
+  I.T19 = I.T12! * I.O24;
+  I.S21 = I.M20 ?? 0;
+  I.T21 = I.O20 ?? 0;
+  I.S22 = (I.M20 ?? 0) / 3;
+  I.T22 = (I.O20 ?? 0) / 3;
+  I.S23 = I.N22 ?? 0;
+
+  // ---------- Investimentos: aportes do mês (F3:H14), ano fiscal atual ----------
+  const fy = fiscalYearOf(today);
+  let annual = 0;
+  fiscalYearMonths(fy).forEach((id, i) => {
+    const r = 3 + i;
+    const { year, month } = parseMonthId(id);
+    const deps = (months.find((x) => x.id === id)?.deposits ?? []).filter((d) => d.kind === 'investment');
+    const total = reais(deps.reduce((s, d) => s + d.cents, 0));
+    inv.text(`F${r}`, `${SHORT[month - 1]}/${String(year).slice(2)}`);
+    inv.num(`G${r}`, deps.length ? total : null);
+    annual += total;
+    inv.text(
+      `H${r}`,
+      (['A', 'G'] as PersonId[])
+        .map((p) => {
+          const c = deps.filter((d) => d.person === p).reduce((s, d) => s + d.cents, 0);
+          return c ? `${names[p]} ${money(reais(c))}` : '';
+        })
+        .filter(Boolean)
+        .join(' · '),
+    );
+  });
+  I.G15 = Math.round(annual * 100) / 100;
+  I.G16 = I.G15 / 12;
+  for (const [ref, v] of Object.entries(I)) if (inv.hasFormula(ref)) inv.cache(ref, v);
+
+  // ---------- Contas ----------
+  const header = 6;
+  const known = Object.keys(BILL_COLUMNS);
+  for (const [id, [col]] of Object.entries(BILL_COLUMNS)) {
+    const b = settings.bills.find((x) => x.id === id);
+    if (!b) continue;
+    contas.text(`${col}${header}`, b.name);
+    // O nome da coluna da tabela precisa ser igual ao do cabeçalho (coluna B é a 1ª).
+    const idx = colIndex(col) - 1;
+    table = table.replace(new RegExp(`(<tableColumn id="${idx}"[^>]*? name=")[^"]*(")`), `$1${escapeXml(b.name)}$2`);
+  }
+  const othersOf = (m: Month) => [
+    ...Object.entries(m.bills)
+      .filter(([id, e]) => !known.includes(id) && e.cents > 0)
+      .map(([id, e]) => ({ name: settings.bills.find((b) => b.id === id)?.name ?? id, cents: e.cents, paidBy: e.paidBy })),
+    ...m.oneOff.filter((o) => o.cents > 0).map((o) => ({ name: o.name, cents: o.cents, paidBy: o.paidBy })),
+  ];
+  const hasOthers = months.some((m) => othersOf(m).length > 0);
+  if (hasOthers) {
+    // Contas novas e pontuais ficam à direita da tabela, separadas por quem pagou.
+    const hs = contas.style(`D${header}`);
+    contas.text(`S${header}`, `Outras pagas por ${names.A}`).setStyle(`S${header}`, hs);
+    contas.text(`T${header}`, `Outras pagas por ${names.G}`).setStyle(`T${header}`, hs);
+    contas.text(`U${header}`, 'Outras sem quem pagou').setStyle(`U${header}`, hs);
+    contas.text(`V${header}`, 'Quais').setStyle(`V${header}`, hs);
+  }
+
+  const sorted = [...months].sort((a, b) => b.id.localeCompare(a.id));
+  // Como na planilha: o mês atual fica na 1ª linha (mesmo vazio) e o acerto olha a 2ª.
+  if (!sorted[0] || sorted[0].id < today) {
+    sorted.unshift({ id: today, proportion: { A: 0, G: 0 }, bills: {}, oneOff: [], deposits: [], settlement: null, history: [], updatedAt: '' });
+  }
+  const firstRow = header + 1;
+  const lastTemplateRow = 18;
+  const styleRow = 17; // última linha com dados no molde: dá o formato das linhas novas
+  const lastRow = Math.max(lastTemplateRow, firstRow + sorted.length - 1);
+  const C: Values = {};
+  const parts = ['D', 'F', 'H', 'J', 'L', ...(hasOthers ? ['S', 'T', 'U'] : [])];
+  for (let r = firstRow; r <= lastRow; r++) {
+    if (r >= lastTemplateRow && sorted[r - firstRow])
+      for (const col of ['B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N']) contas.setStyle(`${col}${r}`, contas.style(`${col}${styleRow}`));
+    const sum = `SUM(${parts.map((c) => `${c}${r}`).join(',')})`;
+    const m = sorted[r - firstRow];
+    if (!m) continue; // linha vazia, como na planilha
+    const { year, month } = parseMonthId(m.id);
+    contas.num(`B${r}`, year).text(`C${r}`, MONTHS[month - 1]);
+    let total = 0;
+    for (const [id, [vc, pc]] of Object.entries(BILL_COLUMNS)) {
+      const e = m.bills[id];
+      const v = e && e.cents > 0 ? reais(e.cents) : 0;
+      contas.num(`${vc}${r}`, v || null).text(`${pc}${r}`, e?.paidBy ?? '');
+      total += v;
+      C[`${vc}${r}`] = v;
+      if (e?.paidBy) C[`${pc}${r}`] = e.paidBy === 'A' ? 1 : 2;
+    }
+    if (hasOthers) {
+      const others = othersOf(m);
+      const sumOf = (who: PersonId | null) => reais(others.filter((o) => o.paidBy === who).reduce((acc, o) => acc + o.cents, 0));
+      const [sa, sg, sn] = [sumOf('A'), sumOf('G'), sumOf(null)];
+      for (const [col, v] of [['S', sa], ['T', sg], ['U', sn]] as const) contas.setStyle(`${col}${r}`, contas.style(`D${r}`)).num(`${col}${r}`, v || null);
+      contas.setStyle(`V${r}`, contas.style(`E${r}`)).text(`V${r}`, others.map((o) => `${o.name} (${o.paidBy ? names[o.paidBy] : 'sem quem pagou'})`).join('; '));
+      C[`S${r}`] = sa;
+      C[`T${r}`] = sg;
+      total += sa + sg + sn;
+    }
+    total = Math.round(total * 100) / 100;
+    contas.formula(`N${r}`, sum, total);
+    C[`N${r}`] = total;
+  }
+  // Quadro do acerto (O2:R4), igual à planilha: usa a 2ª linha da tabela.
+  const r2 = firstRow + 1;
+  const paid = (who: number) =>
+    ['D', 'F', 'H', 'J', 'L'].reduce((s, vc) => s + (C[`${colName(colIndex(vc) + 1)}${r2}`] === who ? (C[`${vc}${r2}`] ?? 0) : 0), 0);
+  const qA = paid(1) + (C[`S${r2}`] ?? 0);
+  const qG = paid(2) + (C[`T${r2}`] ?? 0);
+  if (hasOthers) {
+    // O quadro do acerto também soma as "outras" pagas por cada um.
+    contas.appendFormula('Q3', `+S${r2}`).appendFormula('Q4', `+T${r2}`);
+  }
+  const n2 = C[`N${r2}`] ?? 0;
+  contas.cache('P3', I.M24).cache('P4', I.O24).cache('Q3', qA).cache('Q4', qG);
+  contas.cache('R3', qA - I.M24 * n2).cache('R4', qG - I.O24 * n2);
+  table = table.replace(/ref="B6:N\d+"/g, `ref="B6:N${lastRow}"`);
+  let contasXml = contas.toString();
+  if (lastRow > lastTemplateRow) {
+    contasXml = contasXml.replace(/sqref="M7:M18 E7:E18 K7:K18 I7:I18 G7:G18"/, `sqref="M7:M${lastRow} E7:E${lastRow} K7:K${lastRow} I7:I${lastRow} G7:G${lastRow}"`);
+  }
+  if (hasOthers) contasXml = contasXml.replace('</cols>', '<col min="19" max="21" width="23" customWidth="1"/><col min="22" max="22" width="55" customWidth="1"/></cols>');
+  contasXml = contasXml.replace(/<dimension ref="[^"]*"\/>/, `<dimension ref="B2:${hasOthers ? 'V' : 'R'}${Math.max(lastRow, 33)}"/>`);
+
+  // ---------- Metas: metas do ano fiscal lado a lado (G7 em diante) ----------
+  const goals = settings.goals.filter((gl) => gl.fiscalYear === fy);
+  const cols = Math.max(3, goals.length);
+  const sName = metas.style('G7') || metas.style('H7');
+  const sVal = metas.style('G8');
+  const sShare = metas.style('G9');
+  let goalsSum = 0;
+  for (let i = 0; i < cols; i++) {
+    const c = colName(7 + i);
+    const gl = goals[i];
+    const v = gl ? reais(gl.cents) : 0;
+    goalsSum += v;
+    // Colunas a mais (além das 3 do molde) copiam o estilo da 1ª.
+    for (const [r, st] of [[7, sName], [8, sVal], [9, sShare], [10, sShare], [11, sShare]] as const)
+      if (!metas.style(`${c}${r}`)) metas.setStyle(`${c}${r}`, st);
+    metas.text(`${c}7`, gl?.name ?? '').num(`${c}8`, gl ? v : null);
+    if (metas.hasFormula(`${c}9`)) metas.cache(`${c}9`, I.M24 * v).cache(`${c}10`, I.O24 * v);
+    else metas.formula(`${c}9`, `Investimentos!M24*${c}8`, I.M24 * v).formula(`${c}10`, `Investimentos!O24*${c}8`, I.O24 * v);
+    metas.text(`${c}11`, gl ? (gl.spent ? 'Já gasto' : 'Não gasto') : '');
+  }
+  metas.text('F11', 'Situação').setStyle('F11', metas.style('F10'));
+  if (goals.length > 9) metas.formula('F4', `E4-SUM(G8:${colName(6 + goals.length)}8)`);
+  M.F4 = M.E4 - goalsSum;
+  for (const [ref, v] of Object.entries(M)) if (metas.hasFormula(ref)) metas.cache(ref, v);
+
+  files['xl/worksheets/sheet1.xml'] = strToU8(inv.toString());
+  files['xl/worksheets/sheet2.xml'] = strToU8(contasXml);
+  files['xl/worksheets/sheet3.xml'] = strToU8(metas.toString());
+  files['xl/tables/table1.xml'] = strToU8(table);
+  return zipSync(files, { level: 6 });
 }
