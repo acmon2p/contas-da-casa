@@ -15,6 +15,7 @@
     "vitest": "^5.1.2"
   },
   "dependencies": {
+    "@fontsource/space-grotesk": "^5.3.1",
     "fflate": "^0.8.4",
     "firebase": "^13.5.1"
   }

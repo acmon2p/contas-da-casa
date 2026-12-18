@@ -16,6 +16,7 @@ import {
 } from 'firebase/firestore';
 import { firebaseConfig } from '../firebase-config';
 import type { Month, Settings } from './model';
+import type { DataSource } from './source';
 import { sanitizeMonth, sanitizeSettings } from './sanitize';
 
 let app: FirebaseApp | null = null;
@@ -50,44 +51,48 @@ export async function checkHousehold(code: string): Promise<OpenResult> {
   }
 }
 
-export function watchSettings(code: string, onData: (s: Settings) => void, onError: (e: Error) => void): () => void {
-  return onSnapshot(
-    doc(database(), 'households', code, 'meta', 'settings'),
-    (snap) => onData(sanitizeSettings(snap.data())),
-    onError,
-  );
-}
-
-export function watchMonths(code: string, onData: (m: Month[]) => void, onError: (e: Error) => void): () => void {
-  return onSnapshot(
-    collection(database(), 'households', code, 'months'),
-    (snap) => {
-      const months: Month[] = [];
-      snap.forEach((d) => {
-        const m = sanitizeMonth(d.id, d.data());
-        if (m) months.push(m);
-      });
-      months.sort((a, b) => a.id.localeCompare(b.id));
-      onData(months);
+/** Fonte de dados no Firestore para um código. */
+export function firestoreSource(code: string): DataSource {
+  const settingsRef = () => doc(database(), 'households', code, 'meta', 'settings');
+  return {
+    watchSettings(onData, onError) {
+      return onSnapshot(settingsRef(), (snap) => onData(sanitizeSettings(snap.data())), onError);
     },
-    onError,
-  );
+    watchMonths(onData, onError) {
+      return onSnapshot(
+        collection(database(), 'households', code, 'months'),
+        (snap) => {
+          const months: Month[] = [];
+          snap.forEach((d) => {
+            const m = sanitizeMonth(d.id, d.data());
+            if (m) months.push(m);
+          });
+          months.sort((a, b) => a.id.localeCompare(b.id));
+          onData(months);
+        },
+        onError,
+      );
+    },
+    // Antes de gravar, relê o dado do banco: o outro celular pode ter mudado algo.
+    async saveSettings(change) {
+      await runTransaction(database(), async (tx) => {
+        const snap = await tx.get(settingsRef());
+        tx.set(settingsRef(), { ...change(sanitizeSettings(snap.data())), updatedAt: new Date().toISOString() });
+      });
+    },
+    async updateMonth(id, change) {
+      const ref = doc(database(), 'households', code, 'months', id);
+      await runTransaction(database(), async (tx) => {
+        const snap = await tx.get(ref);
+        const current = snap.exists() ? sanitizeMonth(id, snap.data()) : null;
+        tx.set(ref, { ...change(current), updatedAt: new Date().toISOString() });
+      });
+    },
+  };
 }
 
-export async function saveSettings(code: string, settings: Settings): Promise<void> {
-  await setDoc(doc(database(), 'households', code, 'meta', 'settings'), { ...settings, updatedAt: new Date().toISOString() });
-}
-
-/**
- * Muda um mês relendo o dado do banco antes de gravar,
- * porque o outro celular pode ter mudado alguma coisa nesse meio tempo.
- */
-export async function updateMonth(code: string, id: string, change: (current: Month | null) => Month): Promise<void> {
-  const ref = doc(database(), 'households', code, 'months', id);
-  await runTransaction(database(), async (tx) => {
-    const snap = await tx.get(ref);
-    const current = snap.exists() ? sanitizeMonth(id, snap.data()) : null;
-    const next = change(current);
-    tx.set(ref, { ...next, updatedAt: new Date().toISOString() });
-  });
+/** Primeira importação: grava os ajustes e os meses de uma vez. */
+export async function writeInitialData(code: string, settings: Settings, months: Month[]): Promise<void> {
+  await setDoc(doc(database(), 'households', code, 'meta', 'settings'), settings);
+  for (const m of months) await setDoc(doc(database(), 'households', code, 'months', m.id), m);
 }
