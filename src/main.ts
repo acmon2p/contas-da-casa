@@ -68,7 +68,12 @@ async function launch(code: string): Promise<void> {
   await open(code);
 }
 
+let opened = false;
+
 async function open(code: string): Promise<void> {
+  if (opened) return;
+  opened = true;
+  installAutoLock();
   const { firestoreSource } = await import('./lib/store');
   const available = await faceIdAvailable();
   startApp(root, firestoreSource(code), {
@@ -92,6 +97,59 @@ async function open(code: string): Promise<void> {
         }
       : null,
   });
+}
+
+/** Depois de alguns minutos sem uso (ou fora do app), pede o Face ID de novo. */
+const LOCK_AFTER_MS = 5 * 60_000;
+
+function installAutoLock(): void {
+  let lastActive = Date.now();
+  let lock: HTMLElement | null = null;
+  let verifying = false;
+
+  const unlock = async () => {
+    if (verifying || !lock) return;
+    verifying = true;
+    const ok = await verifyFaceId();
+    verifying = false;
+    if (ok) {
+      lock?.remove();
+      lock = null;
+      lastActive = Date.now();
+    }
+  };
+  const showLock = () => {
+    if (lock || !faceIdEnabled()) return;
+    lock = h(
+      'div',
+      { class: 'lock', role: 'dialog', 'aria-label': 'App bloqueado' },
+      h('div', { class: 'gate' },
+        h('h1', null, 'Contas da Casa'),
+        h('p', { class: 'muted' }, 'Bloqueado depois de alguns minutos sem uso.'),
+        h('button', { class: 'btn', type: 'button', onclick: () => void unlock() }, 'Abrir com Face ID'),
+      ),
+    );
+    document.body.append(lock);
+  };
+  const touch = () => {
+    if (lock) return;
+    if (Date.now() - lastActive >= LOCK_AFTER_MS) {
+      showLock();
+      setTimeout(() => void unlock(), 300);
+    } else lastActive = Date.now();
+  };
+  for (const ev of ['pointerdown', 'keydown', 'scroll']) document.addEventListener(ev, touch, { capture: true, passive: true });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') return;
+    if (Date.now() - lastActive >= LOCK_AFTER_MS) {
+      showLock();
+      setTimeout(() => void unlock(), 300);
+    }
+  });
+  // Parado com o app aberto na tela.
+  setInterval(() => {
+    if (document.visibilityState === 'visible' && Date.now() - lastActive >= LOCK_AFTER_MS) showLock();
+  }, 30_000);
 }
 
 if (isDemo) {

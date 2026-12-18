@@ -176,6 +176,7 @@ input.invalid { border-color: var(--up); }
 .banner.error { border-color: var(--up); }
 
 .gate { min-height: 100vh; display: flex; flex-direction: column; justify-content: center; gap: 16px; padding: 32px 24px; max-width: 440px; margin: 0 auto; }
+.lock { position: fixed; inset: 0; z-index: 50; background: var(--bg); overflow: auto; }
 .gate h1 { margin: 0; font-size: 26px; }
 .gate p { margin: 0; }
 
