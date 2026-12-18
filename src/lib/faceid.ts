@@ -49,11 +49,18 @@ export function disableFaceId(): void {
   localStorage.removeItem(KEY);
 }
 
+// Só um pedido de Face ID por vez: um novo cancela o anterior (que pode ter ficado parado).
+let pending: AbortController | null = null;
+
 export async function verifyFaceId(): Promise<boolean> {
   const id = localStorage.getItem(KEY);
   if (!id) return true;
+  pending?.abort();
+  const ctrl = new AbortController();
+  pending = ctrl;
   try {
     const result = await navigator.credentials.get({
+      signal: ctrl.signal,
       publicKey: {
         challenge: random(32),
         rpId: location.hostname,

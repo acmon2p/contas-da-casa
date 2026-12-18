@@ -55,13 +55,18 @@ async function launch(code: string): Promise<void> {
   if (faceIdEnabled()) {
     const msg = h('p', { class: 'small up', role: 'alert' });
     const unlock = async () => {
+      msg.textContent = '';
       if (await verifyFaceId()) return open(code);
-      msg.textContent = 'Não foi possível confirmar. Tente de novo.';
+      if (!opened) msg.textContent = 'Não foi possível confirmar. Toque para tentar de novo.';
     };
-    gate(h('p', { class: 'muted' }, 'Se o Face ID não aparecer sozinho, toque no botão.'), h('button', { class: 'btn', type: 'button', onclick: unlock }, 'Abrir com Face ID'), msg);
-    // Chama o Face ID sozinho ao abrir (iPhone com iOS 17.4 ou mais novo permite).
+    gate(h('p', { class: 'muted' }, 'Toque em qualquer lugar da tela para abrir com Face ID.'), h('button', { class: 'btn', type: 'button' }, 'Abrir com Face ID'), msg);
+    // O iPhone só abre o Face ID depois de um toque: a tela inteira serve de botão.
+    root.querySelector('.gate')!.addEventListener('click', () => void unlock());
+    // Em alguns iPhones dá para chamar sozinho; se não der, o toque resolve.
     setTimeout(() => {
-      void verifyFaceId().then((ok) => { if (ok) void open(code); });
+      void verifyFaceId().then((ok) => {
+        if (ok) void open(code);
+      });
     }, 300);
     return;
   }
@@ -105,13 +110,10 @@ const LOCK_AFTER_MS = 5 * 60_000;
 function installAutoLock(): void {
   let lastActive = Date.now();
   let lock: HTMLElement | null = null;
-  let verifying = false;
 
   const unlock = async () => {
-    if (verifying || !lock) return;
-    verifying = true;
+    if (!lock) return;
     const ok = await verifyFaceId();
-    verifying = false;
     if (ok) {
       lock?.remove();
       lock = null;
@@ -126,9 +128,11 @@ function installAutoLock(): void {
       h('div', { class: 'gate' },
         h('h1', null, 'Contas da Casa'),
         h('p', { class: 'muted' }, 'Bloqueado depois de alguns minutos sem uso.'),
-        h('button', { class: 'btn', type: 'button', onclick: () => void unlock() }, 'Abrir com Face ID'),
+        h('p', { class: 'muted' }, 'Toque em qualquer lugar da tela para abrir com Face ID.'),
+        h('button', { class: 'btn', type: 'button' }, 'Abrir com Face ID'),
       ),
     );
+    lock.addEventListener('click', () => void unlock());
     document.body.append(lock);
   };
   const touch = () => {
