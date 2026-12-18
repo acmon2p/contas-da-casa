@@ -183,3 +183,7 @@ input.invalid { border-color: var(--up); }
 .invest-toggle { display: flex; align-items: center; gap: 8px; min-height: 44px; border: 1px solid var(--line); border-radius: 10px; background: none; padding: 0 10px; font-size: 13px; text-align: left; }
 .invest-toggle.done { color: var(--down); border-color: rgba(111, 214, 166, 0.4); }
 .invest-toggle .box { width: 16px; height: 16px; border: 1.5px solid var(--muted); border-radius: 4px; flex: none; }
+
+.ok { color: var(--down); }
+.options summary { cursor: pointer; min-height: 32px; list-style: none; }
+.options summary::after { content: ' ▾'; }

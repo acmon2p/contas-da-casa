@@ -78,6 +78,8 @@ export function startApp(root: HTMLElement, source: DataSource, options: AppOpti
   let error: string | null = null;
   let renderPending = false;
   let lastToday = currentMonthId();
+  // Rascunho da renda: sobrevive a redesenhos da tela até ser salvo.
+  let planDraft: { from: string; people: Record<PersonId, Income> } | null = null;
 
   const main = h('main', { class: 'content', id: 'conteudo' });
   const banner = h('div', { class: 'banner-area' });
@@ -347,8 +349,8 @@ export function startApp(root: HTMLElement, source: DataSource, options: AppOpti
     if (s.status === 'empty') parts.push(h('p', { class: 'status-line' }, 'Nada lançado neste mês ainda.'));
     else if (s.status === 'settled')
       parts.push(
-        h('p', { class: 'status-line' }, icon('check', 16), ` Acerto feito em ${dateBR(m!.settlement!.at)}`),
-        h('p', { class: 'big' }, formatMoney(m!.settlement!.amountCents)),
+        h('p', { class: 'status-line ok' }, icon('check', 16), ` Acerto feito em ${dateBR(m!.settlement!.at)}`),
+        h('p', { class: 'big ok' }, formatMoney(m!.settlement!.amountCents)),
         m!.settlement!.debtor ? h('p', { class: 'muted small' }, `${name(m!.settlement!.debtor)} pagou para ${name(m!.settlement!.debtor === 'A' ? 'G' : 'A')}`) : null,
       );
     else if (s.status === 'changed-after-settled')
@@ -794,9 +796,11 @@ export function startApp(root: HTMLElement, source: DataSource, options: AppOpti
         err,
       );
     });
+    const version = incomeVersionFor(settings!.incomeHistory, selected);
+    const planned = version ? annualSliceTarget(version, sliceBasisPoints(settings!, kind === 'investment' ? 'investimentos' : 'metas')) : { A: 0, G: 0 };
     return card(
       kind === 'investment' ? 'Investimentos' : 'Metas',
-      h('p', { class: 'muted small' }, 'Se depositar mais que o sugerido, a sugestão dos próximos meses diminui sozinha.'),
+      h('p', { class: 'muted small' }, `Planejado por mês: ${PEOPLE.map((p) => `${name(p)} ${formatMoney(Math.round(planned[p] / 12))}`).join(' · ')}. A sugestão é o que falta para a meta do ano fiscal dividido pelos meses que restam: se faltou antes, ela sobe; se sobrou, ela desce.`),
       ...blocks,
     );
   }
@@ -807,9 +811,11 @@ export function startApp(root: HTMLElement, source: DataSource, options: AppOpti
     const s = settings!;
     const version = incomeVersionFor(s.incomeHistory, selected);
     const people = version?.people ?? { A: emptyIncome(), G: emptyIncome() };
-    const draft: Record<PersonId, Income> = structuredClone(people);
+    if (!planDraft) planDraft = { from: currentMonthId(), people: structuredClone(people) };
+    const draft = planDraft.people;
     const proportion = proportionFromIncome(people);
-    const from = h('input', { type: 'month', value: currentMonthId(), 'aria-label': 'Vale a partir de' });
+    const from = h('input', { type: 'month', value: planDraft.from, 'aria-label': 'Vale a partir de' });
+    from.addEventListener('change', () => planDraft && (planDraft.from = from.value));
     const msg = h('p', { class: 'small', role: 'status' });
 
     const field = (label: string, value: string, onChange: (v: string) => boolean) => {
@@ -823,31 +829,31 @@ export function startApp(root: HTMLElement, source: DataSource, options: AppOpti
         'div',
         { class: 'income' },
         h('h3', { class: personColor(p) }, name(p)),
-        field('Salário bruto (R$)', (people[p].grossSalary / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2 }), (v) => {
+        field('Salário bruto (R$)', (draft[p].grossSalary / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2 }), (v) => {
           const c = parseMoney(v);
           if (c === null) return false;
           draft[p].grossSalary = c;
           return true;
         }),
-        field('Salário líquido (% do bruto)', String(+(people[p].netFactor * 100).toFixed(2)).replace('.', ','), (v) => {
+        field('Salário líquido (% do bruto)', String(+(draft[p].netFactor * 100).toFixed(2)).replace('.', ','), (v) => {
           const n = parsePercent(v);
           if (n === null) return false;
           draft[p].netFactor = n;
           return true;
         }),
-        field('Salários por ano (com 13º e férias)', String(+people[p].salariesPerYear.toFixed(4)).replace('.', ','), (v) => {
+        field('Salários por ano (com 13º e férias)', String(+draft[p].salariesPerYear.toFixed(4)).replace('.', ','), (v) => {
           const n = parseNumber(v, 20);
           if (n === null) return false;
           draft[p].salariesPerYear = n;
           return true;
         }),
-        field('PL bruta do ano fiscal (R$)', (people[p].profitSharing / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2 }), (v) => {
+        field('PL bruta do ano fiscal (R$)', (draft[p].profitSharing / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2 }), (v) => {
           const c = v.trim() === '' ? 0 : parseMoney(v);
           if (c === null) return false;
           draft[p].profitSharing = c;
           return true;
         }),
-        field('PL líquida (% da bruta)', String(+(people[p].profitSharingNetFactor * 100).toFixed(2)).replace('.', ','), (v) => {
+        field('PL líquida (% da bruta)', String(+(draft[p].profitSharingNetFactor * 100).toFixed(2)).replace('.', ','), (v) => {
           const n = parsePercent(v);
           if (n === null) return false;
           draft[p].profitSharingNetFactor = n;
@@ -868,6 +874,7 @@ export function startApp(root: HTMLElement, source: DataSource, options: AppOpti
         cur.incomeHistory = cur.incomeHistory.filter((v) => v.from !== start);
         cur.incomeHistory.push({ from: start, people: structuredClone(draft) });
       }).then(async () => {
+        planDraft = null;
         for (const m of months.filter((x) => x.id >= start)) await save(m.id, (cur) => void (cur.proportion = prop));
         msg.textContent = `Salvo. Nova proporção: ${name('A')} ${pct(prop.A)}, ${name('G')} ${pct(prop.G)}, a partir de ${monthTitle(start)}.`;
       });
@@ -925,8 +932,6 @@ export function startApp(root: HTMLElement, source: DataSource, options: AppOpti
     return h(
       'div',
       { class: 'stack' },
-      card('Nomes', ...PEOPLE.map((p) => h('label', { class: 'field' }, h('span', null, p === 'A' ? 'Pessoa 1' : 'Pessoa 2'),
-        textInput(s.names[p], `Nome da pessoa ${p === 'A' ? 1 : 2}`, (v) => v && saveSettings((cur) => void (cur.names[p] = v.slice(0, 40))))))),
       card('Renda e proporção', ...incomeForm, h('label', { class: 'field' }, h('span', null, 'Vale a partir de'), from), h('button', { class: 'btn', type: 'button', onclick: saveIncome }, 'Salvar renda'), msg,
         h('p', { class: 'muted small' }, 'Os meses anteriores continuam com a proporção que tinham.')),
       card(
@@ -1077,6 +1082,9 @@ export function startApp(root: HTMLElement, source: DataSource, options: AppOpti
               h('button', { class: 'btn small', type: 'button', onclick: () => navigator.clipboard?.writeText(options.code!) }, 'Copiar código'))
           : h('p', { class: 'muted small' }, 'Na página de teste não há código.'),
       ),
+      h('details', { class: 'card options' }, h('summary', { class: 'card-title' }, 'Opções'),
+  h('div', { class: 'stack' }, h('p', { class: 'muted small' }, 'Nomes que aparecem no app'), ...PEOPLE.map((p) => h('label', { class: 'field' }, h('span', null, p === 'A' ? 'Pessoa 1' : 'Pessoa 2'),
+        textInput(settings!.names[p], `Nome da pessoa ${p === 'A' ? 1 : 2}`, (v) => v && saveSettings((cur) => void (cur.names[p] = v.slice(0, 40)))))))),
       card('Segurança', faceBtn ?? h('p', { class: 'muted small' }, 'Face ID indisponível neste aparelho.'),
         options.onForgetCode ? h('button', { class: 'btn ghost danger', type: 'button', onclick: async () => (await ask('Tirar o código deste aparelho? Você vai precisar colar de novo.'))  && options.onForgetCode?.() }, 'Digitar o código de novo') : null),
       h('p', { class: 'footer' }, `${months.length} meses carregados · versão ${__BUILD_DATE__}`),

@@ -1,5 +1,5 @@
 // Dados INVENTADOS para a página de teste. Nada aqui é real.
-import { addMonths, currentMonthId, lastDayOfMonth, proportionFromIncome, summarizeMonth } from './lib/calc';
+import { addMonths, annualSliceTarget, currentMonthId, lastDayOfMonth, proportionFromIncome, summarizeMonth } from './lib/calc';
 import type { Month, Settings } from './lib/model';
 
 export function demoData(): { settings: Settings; months: Month[] } {
@@ -35,6 +35,13 @@ export function demoData(): { settings: Settings; months: Month[] } {
     updatedAt: '',
   };
   const proportion = proportionFromIncome(people);
+  const version = settings.incomeHistory[0]!;
+  const monthly = (bp: number) => {
+    const t = annualSliceTarget(version, bp);
+    return { A: Math.round(t.A / 12), G: Math.round(t.G / 12) };
+  };
+  const inv = monthly(2500);
+  const goals = monthly(1500);
   const months: Month[] = [];
   for (let i = 0; i < 10; i++) {
     const id = addMonths(first, i);
@@ -51,12 +58,16 @@ export function demoData(): { settings: Settings; months: Month[] } {
         internet: { cents: 9_990, paidBy: 'A', comment: '' },
       },
       oneOff: i === 6 ? [{ id: 'o1', name: 'Conserto do chuveiro', cents: 35_000, paidBy: 'G', comment: '' }] : [],
-      deposits: last
-        ? [{ id: `d${i}`, person: 'A', kind: 'investment', cents: 190_000, lump: false, comment: '', at: `${id}-05` }]
-        : [
-            { id: `da${i}`, person: 'A', kind: 'investment', cents: 190_000, lump: false, comment: '', at: `${id}-05` },
-            { id: `dg${i}`, person: 'G', kind: 'investment', cents: 110_000, lump: false, comment: '', at: `${id}-06` },
-          ],
+      deposits: [
+        { id: `ia${i}`, person: 'A', kind: 'investment', cents: inv.A, lump: false, comment: '', at: `${id}-05` },
+        { id: `ma${i}`, person: 'A', kind: 'goals', cents: goals.A, lump: false, comment: '', at: `${id}-05` },
+        ...(last
+          ? []
+          : ([
+              { id: `ig${i}`, person: 'G', kind: 'investment', cents: inv.G, lump: false, comment: '', at: `${id}-06` },
+              { id: `mg${i}`, person: 'G', kind: 'goals', cents: goals.G, lump: false, comment: '', at: `${id}-06` },
+            ] as const)),
+      ],
       settlement: null,
       history: [],
       updatedAt: '',
