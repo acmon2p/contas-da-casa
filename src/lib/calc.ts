@@ -82,7 +82,10 @@ export function incomeVersionFor(history: IncomeVersion[], id: string): IncomeVe
 export type MonthStatus = 'empty' | 'settled' | 'changed-after-settled' | 'owes' | 'even';
 
 export interface MonthSummary {
+  /** Todas as contas do mês (fixas + pontuais), pagas ou não. */
   totalCents: number;
+  /** Só as contas que já têm quem pagou: é o que entra no acerto. */
+  paidTotalCents: number;
   paid: Record<PersonId, number>;
   share: Record<PersonId, number>;
   /** Quem deve e quanto, agora. */
@@ -99,6 +102,7 @@ export function summarizeMonth(month: Month, settings: Pick<Settings, 'bills'>):
   const paid: Record<PersonId, number> = { A: 0, G: 0 };
   const pendingBills: MonthSummary['pendingBills'] = [];
   let total = 0;
+  let paidTotal = 0;
   let entries = 0;
 
   const nameOf = (id: string) => settings.bills.find((b) => b.id === id)?.name ?? id;
@@ -106,19 +110,24 @@ export function summarizeMonth(month: Month, settings: Pick<Settings, 'bills'>):
     if (entry.cents <= 0) continue;
     entries++;
     total += entry.cents;
-    if (entry.paidBy) paid[entry.paidBy] += entry.cents;
-    else pendingBills.push({ id, name: nameOf(id), cents: entry.cents, oneOff: false });
+    if (entry.paidBy) {
+      paid[entry.paidBy] += entry.cents;
+      paidTotal += entry.cents;
+    } else pendingBills.push({ id, name: nameOf(id), cents: entry.cents, oneOff: false });
   }
   for (const bill of month.oneOff) {
     if (bill.cents <= 0) continue;
     entries++;
     total += bill.cents;
-    if (bill.paidBy) paid[bill.paidBy] += bill.cents;
-    else pendingBills.push({ id: bill.id, name: bill.name, cents: bill.cents, oneOff: true });
+    if (bill.paidBy) {
+      paid[bill.paidBy] += bill.cents;
+      paidTotal += bill.cents;
+    } else pendingBills.push({ id: bill.id, name: bill.name, cents: bill.cents, oneOff: true });
   }
 
-  const shareA = Math.round(total * month.proportion.A);
-  const share: Record<PersonId, number> = { A: shareA, G: total - shareA };
+  // Conta sem quem pagou ainda não entra no acerto.
+  const shareA = Math.round(paidTotal * month.proportion.A);
+  const share: Record<PersonId, number> = { A: shareA, G: paidTotal - shareA };
   // Saldo da pessoa A: positivo = a pessoa G deve a ela.
   const balanceA = paid.A - share.A;
   const debtor: PersonId | null = balanceA > 0 ? 'G' : balanceA < 0 ? 'A' : null;
@@ -143,7 +152,7 @@ export function summarizeMonth(month: Month, settings: Pick<Settings, 'bills'>):
     }
   } else status = debtor ? 'owes' : 'even';
 
-  return { totalCents: total, paid, share, debtor, amountCents, pendingBills, status, adjustment };
+  return { totalCents: total, paidTotalCents: paidTotal, paid, share, debtor, amountCents, pendingBills, status, adjustment };
 }
 
 // ---------- Orçamento, investimento e metas ----------

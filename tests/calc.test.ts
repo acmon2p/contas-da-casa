@@ -155,6 +155,19 @@ describe('acerto do mês', () => {
     const m = month('2026-05', { bills: { luz: { cents: 1000, paidBy: null, comment: '' } } });
     expect(summarizeMonth(m, settings()).pendingBills).toEqual([{ id: 'luz', name: 'Luz', cents: 1000, oneOff: false }]);
   });
+  it('conta sem quem pagou não entra no acerto', () => {
+    const m = month('2026-05', {
+      bills: {
+        aluguel: { cents: 300000, paidBy: null, comment: '' },
+        internet: { cents: 9900, paidBy: 'A', comment: '' },
+      },
+    });
+    const r = summarizeMonth(m, settings());
+    expect(r.totalCents).toBe(309900);
+    expect(r.paidTotalCents).toBe(9900);
+    expect(r.debtor).toBe('G');
+    expect(r.amountCents).toBe(3300);
+  });
   it('acerto feito e depois um valor muda: mostra só a diferença', () => {
     const m = month('2026-05', {
       bills: { aluguel: { cents: 300000, paidBy: 'A', comment: '' } },

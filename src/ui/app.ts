@@ -90,6 +90,30 @@ export function startApp(root: HTMLElement, source: DataSource, options: AppOpti
   );
 
   const name = (p: PersonId) => settings?.names[p] ?? p;
+
+  // Confirmação dentro do app (a caixa do navegador nem sempre aparece).
+  const ask = (message: string): Promise<boolean> =>
+    new Promise((resolve) => {
+      const dialog = h('dialog', { class: 'ask', 'aria-label': 'Confirmar' });
+      const close = (answer: boolean) => {
+        dialog.close();
+        dialog.remove();
+        resolve(answer);
+      };
+      dialog.append(
+        h('p', null, message),
+        h('div', { class: 'row end' },
+          h('button', { class: 'btn ghost small', type: 'button', onclick: () => close(false) }, 'Cancelar'),
+          h('button', { class: 'btn small', type: 'button', onclick: () => close(true) }, 'Confirmar'),
+        ),
+      );
+      dialog.addEventListener('cancel', (e) => {
+        e.preventDefault();
+        close(false);
+      });
+      document.body.append(dialog);
+      dialog.showModal();
+    });
   const monthById = (id: string) => months.find((m) => m.id === id) ?? null;
 
   const newMonth = (id: string): Month => {
@@ -286,22 +310,7 @@ export function startApp(root: HTMLElement, source: DataSource, options: AppOpti
     input.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') input.blur();
     });
-    // Botão "+" dentro do campo: o teclado do iPhone não tem essa tecla.
-    const plus = h(
-      'button',
-      {
-        type: 'button',
-        class: 'plus-in',
-        'aria-label': 'Somar outro valor',
-        onpointerdown: (e: Event) => e.preventDefault(),
-        onclick: () => {
-          input.focus();
-          if (input.value && !input.value.endsWith('+')) input.value += '+';
-        },
-      },
-      icon('plus', 16),
-    );
-    return h('div', { class: 'money' }, h('span', { class: 'prefix' }, 'R$'), input, plus, err);
+    return h('div', { class: 'money' }, h('span', { class: 'prefix' }, 'R$'), input, err);
   }
 
   function whoPaid(current: PersonId | null, onPick: (p: PersonId | null) => void): HTMLElement {
@@ -340,6 +349,7 @@ export function startApp(root: HTMLElement, source: DataSource, options: AppOpti
       parts.push(
         h('p', { class: 'status-line' }, icon('check', 16), ` Acerto feito em ${dateBR(m!.settlement!.at)}`),
         h('p', { class: 'big' }, formatMoney(m!.settlement!.amountCents)),
+        m!.settlement!.debtor ? h('p', { class: 'muted small' }, `${name(m!.settlement!.debtor)} pagou para ${name(m!.settlement!.debtor === 'A' ? 'G' : 'A')}`) : null,
       );
     else if (s.status === 'changed-after-settled')
       parts.push(
@@ -367,7 +377,7 @@ export function startApp(root: HTMLElement, source: DataSource, options: AppOpti
       }
     }
     if (s.pendingBills.length)
-      parts.push(h('p', { class: 'warn small' }, `${s.pendingBills.length === 1 ? 'Há 1 conta' : `Há ${s.pendingBills.length} contas`} sem quem pagou. O acerto vai mudar quando marcar.`));
+      parts.push(h('p', { class: 'warn small' }, `${s.pendingBills.length === 1 ? 'Há 1 conta' : `Há ${s.pendingBills.length} contas`} sem quem pagou. Ela${s.pendingBills.length === 1 ? '' : 's'} só entra${s.pendingBills.length === 1 ? '' : 'm'} no acerto quando marcar quem pagou.`));
     if (m && s.status !== 'empty') parts.push(settleButton(m, s));
     return h('div', { class: 'status' }, parts);
   }
@@ -384,7 +394,7 @@ export function startApp(root: HTMLElement, source: DataSource, options: AppOpti
             save(m.id, (cur) => {
               const now = summarizeMonth(cur, settings!);
               cur.settlement = { at: today(), amountCents: now.amountCents, debtor: now.debtor };
-              cur.history.push({ at: new Date().toISOString(), type: 'settled', detail: now.debtor ? `${name(now.debtor)} pagou ${formatMoney(now.amountCents)}` : 'Quites' });
+              cur.history.push({ at: new Date().toISOString(), type: 'settled', detail: now.debtor ? `${name(now.debtor)} pagou ${formatMoney(now.amountCents)} para ${name(now.debtor === 'A' ? 'G' : 'A')}` : 'Quites: ninguém devia nada' });
             }),
         },
         label,
@@ -396,8 +406,8 @@ export function startApp(root: HTMLElement, source: DataSource, options: AppOpti
         {
           class: 'btn ghost small',
           type: 'button',
-          onclick: () => {
-            if (!confirm('Desfazer o acerto deste mês? O histórico continua guardado.')) return;
+          onclick: async () => {
+            if (!(await ask('Desfazer o acerto deste mês? O histórico continua guardado.' ))) return;
             save(m.id, (cur) => {
               cur.settlement = null;
               cur.history.push({ at: new Date().toISOString(), type: 'unsettled', detail: 'Acerto desfeito' });
@@ -444,7 +454,8 @@ export function startApp(root: HTMLElement, source: DataSource, options: AppOpti
         'div',
         { class: 'grid2' },
         card(
-          'Total do mês',
+          'Contas do mês',
+          h('p', { class: 'muted small' }, 'fixas + pontuais'),
           h('p', { class: 'mid' }, formatMoney(total)),
           compare(total, prevTotal, 'vs. mês anterior'),
           h('p', { class: 'muted small' }, avg6 ? `média de 6 meses: ${formatMoney(avg6)}` : 'sem meses anteriores'),
@@ -503,7 +514,7 @@ export function startApp(root: HTMLElement, source: DataSource, options: AppOpti
             'div',
             { class: 'pending-row' },
             h('div', null, h('b', null, `Investimento de ${name(p)}`), h('p', { class: 'muted small' }, `${monthTitle(now)} · sugerido ${formatMoney(suggestion[p])}`)),
-            h('button', { class: 'btn small', type: 'button', onclick: () => ((selected = now), go('month')) }, 'Registrar'),
+            h('button', { class: 'btn small', type: 'button', onclick: () => registerDeposit(now, p, 'investment', suggestion[p]) }, `Registrar ${formatMoney(suggestion[p])}`),
           ),
         );
     }
@@ -520,12 +531,32 @@ export function startApp(root: HTMLElement, source: DataSource, options: AppOpti
       h('p', { class: 'mid' }, formatMoney(deposited.A + deposited.G)),
       PEOPLE.map((p) =>
         deposited[p] > 0
-          ? h('p', { class: 'small down' }, icon('check', 12), ` ${name(p)} depositou`)
+          ? h('button', { class: 'invest-toggle done', type: 'button', 'aria-pressed': 'true', onclick: () => undoDeposits(selected, p, 'investment') },
+              icon('check', 14), h('span', null, `${name(p)} depositou ${formatMoney(deposited[p])}`))
           : suggestion[p] > 0
-            ? h('p', { class: 'small muted' }, `○ ${name(p)} pendente`)
+            ? h('button', { class: 'invest-toggle', type: 'button', 'aria-pressed': 'false', onclick: () => registerDeposit(selected, p, 'investment', suggestion[p]) },
+                h('span', { class: 'box', 'aria-hidden': 'true' }), h('span', null, `${name(p)}: marcar ${formatMoney(suggestion[p])}`))
             : h('p', { class: 'small muted' }, `${name(p)}: meta do ano batida`),
       ),
     );
+  }
+
+  function registerDeposit(id: string, p: PersonId, kind: Deposit['kind'], cents: number) {
+    if (cents <= 0) return;
+    save(id, (cur) => {
+      cur.deposits.push({ id: uid(), person: p, kind, cents, lump: false, comment: '', at: today() });
+      cur.history.push({ at: new Date().toISOString(), type: 'deposit', detail: `${name(p)}: ${kind === 'investment' ? 'investimento' : 'metas'} ${formatMoney(cents)}` });
+    });
+  }
+
+  async function undoDeposits(id: string, p: PersonId, kind: Deposit['kind']) {
+    const m = monthById(id);
+    const total = (m?.deposits ?? []).filter((d) => d.person === p && d.kind === kind).reduce((t, d) => t + d.cents, 0);
+    if (!(await ask(`Desmarcar o ${kind === 'investment' ? 'investimento' : 'valor das metas'} de ${name(p)} (${formatMoney(total)}) em ${monthTitle(id)}? O histórico continua guardado.`))) return;
+    save(id, (cur) => {
+      cur.deposits = cur.deposits.filter((d) => !(d.person === p && d.kind === kind));
+      cur.history.push({ at: new Date().toISOString(), type: 'deposit-removed', detail: `${name(p)}: estorno de ${formatMoney(total)} (${kind === 'investment' ? 'investimento' : 'metas'})` });
+    });
   }
 
   function whereCard(m: Month | null): HTMLElement | null {
@@ -578,15 +609,17 @@ export function startApp(root: HTMLElement, source: DataSource, options: AppOpti
     const shownIds = ids.slice(firstWithData);
     const labels = shownIds.map(monthLabel);
     const cardId = settings!.bills.find((b) => b.name.toLowerCase().includes('cart'))?.id;
+    const cardName = settings!.bills.find((b) => b.id === cardId)?.name ?? 'Cartão';
+    const others = settings!.bills.filter((b) => b.id !== cardId).map((b) => b.name).join(', ');
     const stack = [
-      { name: 'Contas fixas', color: '#3a5fb0', values: shownIds.map((id) => billsOf(monthById(id)).filter((b) => !b.oneOff && b.id !== cardId).reduce((t, b) => t + b.cents, 0)) },
-      { name: 'Cartão', color: '#8fb0ff', values: shownIds.map((id) => billsOf(monthById(id)).filter((b) => b.id === cardId).reduce((t, b) => t + b.cents, 0)) },
+      { name: 'Outras fixas', color: '#3a5fb0', values: shownIds.map((id) => billsOf(monthById(id)).filter((b) => !b.oneOff && b.id !== cardId).reduce((t, b) => t + b.cents, 0)) },
+      { name: cardName, color: '#8fb0ff', values: shownIds.map((id) => billsOf(monthById(id)).filter((b) => b.id === cardId).reduce((t, b) => t + b.cents, 0)) },
       { name: 'Pontuais', color: '#ffb066', values: shownIds.map((id) => billsOf(monthById(id)).filter((b) => b.oneOff).reduce((t, b) => t + b.cents, 0)) },
     ].filter((s) => s.values.some((v) => v > 0));
     const lines = settings!.bills
       .map((b, i) => ({ name: b.name, color: LINE_COLORS[i % LINE_COLORS.length]!, values: shownIds.map((id) => monthById(id)?.bills[b.id]?.cents ?? 0) }))
       .filter((s) => s.values.some((v) => v > 0));
-    return h('div', { class: 'stack' }, card('Gasto por mês', stackedBars(labels, stack)), card('Evolução de cada conta', lineChart(labels, lines)));
+    return h('div', { class: 'stack' }, card('Gasto por mês', stackedBars(labels, stack), h('p', { class: 'muted small' }, `Outras fixas: ${others}.`)), card('Evolução de cada conta', lineChart(labels, lines)));
   }
 
   // ---------- Mês ----------
@@ -627,8 +660,8 @@ export function startApp(root: HTMLElement, source: DataSource, options: AppOpti
           const e = cur.oneOff.find((x) => x.id === o.id);
           if (e) fn(e);
         }),
-        () => {
-          if (!confirm(`Remover "${o.name || 'Conta pontual'}" deste mês?`)) return;
+        async () => {
+          if (!(await ask(`Remover "${o.name || 'Conta pontual'}" deste mês?` ))) return;
           save(selected, (cur) => {
             cur.oneOff = cur.oneOff.filter((x) => x.id !== o.id);
           });
@@ -661,10 +694,10 @@ export function startApp(root: HTMLElement, source: DataSource, options: AppOpti
               {
                 class: 'btn ghost small',
                 type: 'button',
-                onclick: () => {
-                  if (m && Object.values(m.bills).some((b) => b.cents > 0) && !confirm('Trocar os valores deste mês pelos do mês anterior?')) return;
+                onclick: async () => {
+                  if (m && Object.values(m.bills).some((b) => b.cents > 0) && !(await ask('Trocar os valores deste mês pelos do mês anterior?'))) return;
                   save(selected, (cur) => {
-                    for (const [id, b] of Object.entries(prev.bills)) {
+                    for (const [id, b] of Object.entries(prev.bills).filter(([bid]) => settings!.bills.some((x) => x.id === bid && x.active))) {
                       const e = cur.bills[id] ?? { cents: 0, paidBy: null, comment: '' };
                       e.cents = b.cents;
                       cur.bills[id] = e;
@@ -682,9 +715,11 @@ export function startApp(root: HTMLElement, source: DataSource, options: AppOpti
         'Contas pontuais',
         h('p', { class: 'muted small' }, 'Só deste mês, divididas pela mesma proporção.'),
         ...oneOffs,
-        h('div', { class: 'row' }, newName, h('button', { class: 'btn small', type: 'button', onclick: addOneOff }, icon('plus', 16), ' Adicionar')),
+        h('div', { class: 'add-box' }, h('span', { class: 'small muted' }, 'Nova conta pontual'),
+          h('div', { class: 'row' }, newName, h('button', { class: 'btn small', type: 'button', onclick: addOneOff }, icon('plus', 16), ' Adicionar'))),
       ),
-      depositsCard(m),
+      depositCard(m, 'investment'),
+      depositCard(m, 'goals'),
       card(
         null,
         h(
@@ -692,10 +727,10 @@ export function startApp(root: HTMLElement, source: DataSource, options: AppOpti
           {
             class: 'btn danger ghost small',
             type: 'button',
-            onclick: () => {
+            onclick: async () => {
               if (!m) return;
-              if (!confirm(`Limpar ${monthTitle(selected)} inteiro? Valores, contas pontuais, depósitos e acerto deste mês serão apagados.`)) return;
-              if (!confirm('Tem certeza? Isso não pode ser desfeito.')) return;
+              if (!(await ask(`Limpar ${monthTitle(selected)} inteiro? Valores, contas pontuais, depósitos e acerto deste mês serão apagados.` ))) return;
+              if (!(await ask('Tem certeza? Isso não pode ser desfeito.' ))) return;
               save(selected, (cur) => {
                 const fresh = newMonth(cur.id);
                 fresh.proportion = cur.proportion;
@@ -711,79 +746,59 @@ export function startApp(root: HTMLElement, source: DataSource, options: AppOpti
     );
   }
 
-  function depositsCard(m: Month | null): HTMLElement {
-    const sugInv = monthlySuggestion(settings!, months, selected, 'investment');
-    const sugGoals = monthlySuggestion(settings!, months, selected, 'goals');
-    const prev = monthById(addMonths(selected, -1));
+  function depositCard(m: Month | null, kind: Deposit['kind']): HTMLElement {
+    const label = kind === 'investment' ? 'investimento' : 'metas';
+    const suggestion = monthlySuggestion(settings!, months, selected, kind);
     const blocks = PEOPLE.map((p) => {
-      let cents = 0;
-      const kind = h('select', { 'aria-label': `Tipo de depósito de ${name(p)}` }, h('option', { value: 'investment' }, 'Investimento'), h('option', { value: 'goals' }, 'Metas'));
-      const lump = h('input', { type: 'checkbox', id: `lump-${p}` });
+      const mine = (m?.deposits ?? []).filter((d) => d.person === p && d.kind === kind);
+      const doneCents = mine.reduce((t, d) => t + d.cents, 0);
+      const missing = Math.max(0, suggestion[p] - doneCents);
       const err = h('span', { class: 'field-error', role: 'alert' });
-      const amount = h('input', { type: 'text', inputmode: 'decimal', placeholder: '0,00', 'aria-label': `Valor do depósito de ${name(p)}` });
-      const register = () => {
+      const amount = h('input', { type: 'text', inputmode: 'decimal', placeholder: '0,00', 'aria-label': `Outro valor de ${label} de ${name(p)}` });
+      const registerOther = () => {
         const c = parseMoney(amount.value);
         if (!c) {
           err.textContent = 'Valor inválido';
           return;
         }
-        cents = c;
-        const deposit: Deposit = { id: uid(), person: p, kind: kind.value as Deposit['kind'], cents, lump: lump.checked, comment: lump.checked ? 'Dinheiro de uma vez' : '', at: today() };
-        save(selected, (cur) => {
-          cur.deposits.push(deposit);
-          cur.history.push({ at: new Date().toISOString(), type: 'deposit', detail: `${name(p)}: ${deposit.kind === 'investment' ? 'investimento' : 'metas'} ${formatMoney(cents)}` });
-        });
+        registerDeposit(selected, p, kind, c);
       };
-      const mine = (m?.deposits ?? []).filter((d) => d.person === p);
       return h(
         'div',
         { class: 'deposit-block' },
         h('h3', { class: personColor(p) }, name(p)),
-        h('p', { class: 'muted small' }, `Sugerido: investimento ${formatMoney(sugInv[p])} · metas ${formatMoney(sugGoals[p])}`),
+        missing > 0
+          ? h('button', { class: 'btn suggested', type: 'button', onclick: () => registerDeposit(selected, p, kind, missing) }, icon('check', 16), ` Registrar o sugerido: ${formatMoney(missing)}`)
+          : h('p', { class: 'small down' }, icon('check', 12), doneCents > 0 ? ` ${formatMoney(doneCents)} registrado neste mês` : ' Meta do ano já batida'),
         mine.map((d) =>
           h(
             'div',
             { class: 'deposit-row' },
-            h('span', null, `${d.kind === 'investment' ? 'Investimento' : 'Metas'}${d.lump ? ' (de uma vez)' : ''}`),
+            h('span', null, `${dateBR(d.at)}`),
             h('span', null, formatMoney(d.cents)),
             h('button', {
               class: 'icon-btn',
               type: 'button',
-              'aria-label': 'Estornar depósito',
-              onclick: () => {
-                if (!confirm(`Estornar o depósito de ${formatMoney(d.cents)}? O histórico continua guardado.`)) return;
+              'aria-label': 'Estornar',
+              onclick: async () => {
+                if (!(await ask(`Estornar ${formatMoney(d.cents)} de ${label} de ${name(p)}? O histórico continua guardado.`))) return;
                 save(selected, (cur) => {
                   cur.deposits = cur.deposits.filter((x) => x.id !== d.id);
-                  cur.history.push({ at: new Date().toISOString(), type: 'deposit-removed', detail: `${name(p)}: estorno de ${formatMoney(d.cents)}` });
+                  cur.history.push({ at: new Date().toISOString(), type: 'deposit-removed', detail: `${name(p)}: estorno de ${formatMoney(d.cents)} (${label})` });
                 });
               },
             }, icon('trash', 18)),
           ),
         ),
-        h('div', { class: 'deposit-form' }, kind, h('div', { class: 'money' }, h('span', { class: 'prefix' }, 'R$'), amount), h('button', { class: 'btn small', type: 'button', onclick: register }, 'Registrar')),
-        h('label', { class: 'check', for: `lump-${p}` }, lump, ' Dinheiro de uma vez (ex.: PL)'),
+        h('div', { class: 'deposit-form' }, h('div', { class: 'money' }, h('span', { class: 'prefix' }, 'R$'), amount), h('button', { class: 'btn ghost small', type: 'button', onclick: registerOther }, 'Outro valor')),
         err,
       );
     });
-    const copyPrev = prev && prev.deposits.some((d) => !d.lump)
-      ? h(
-          'button',
-          {
-            class: 'btn ghost small',
-            type: 'button',
-            onclick: () =>
-              save(selected, (cur) => {
-                for (const d of prev.deposits.filter((x) => !x.lump)) {
-                  cur.deposits.push({ ...d, id: uid(), at: today() });
-                  cur.history.push({ at: new Date().toISOString(), type: 'deposit', detail: `${name(d.person)}: copiado do mês anterior ${formatMoney(d.cents)}` });
-                }
-              }),
-          },
-          icon('copy', 16),
-          ' Copiar investimento do mês anterior',
-        )
-      : null;
-    return card('Investimento e metas', copyPrev, ...blocks);
+    return card(
+      kind === 'investment' ? 'Investimentos' : 'Metas',
+      h('p', { class: 'muted small' }, 'Se depositar mais que o sugerido, a sugestão dos próximos meses diminui sozinha.'),
+      ...blocks,
+    );
   }
 
   // ---------- Planejamento ----------
@@ -888,22 +903,30 @@ export function startApp(root: HTMLElement, source: DataSource, options: AppOpti
       saveSettings((cur) => void (cur.emergencyMonths = Math.round(n)));
     });
 
-    const billRows = s.bills.map((b) => {
-      const active = h('input', { type: 'checkbox', checked: b.active, id: `bill-${b.id}` });
-      active.addEventListener('change', () => saveSettings((cur) => void (cur.bills.find((x) => x.id === b.id)!.active = active.checked)));
-      return h(
+    const billRows = s.bills.filter((b) => b.active).map((b) =>
+      h(
         'div',
         { class: 'bill-def' },
         billIcon(b.name),
         textInput(b.name, `Nome da conta ${b.name}`, (v) => v && saveSettings((cur) => void (cur.bills.find((x) => x.id === b.id)!.name = v))),
-        h('label', { class: 'check', for: `bill-${b.id}` }, active, ' ativa'),
-      );
-    });
+        h('button', {
+          class: 'icon-btn',
+          type: 'button',
+          'aria-label': `Apagar ${b.name}`,
+          onclick: async () => {
+            if (!(await ask(`Apagar "${b.name}" das contas fixas daqui para frente? Os meses que já têm valor continuam como estão.`))) return;
+            saveSettings((cur) => void (cur.bills.find((x) => x.id === b.id)!.active = false));
+          },
+        }, icon('trash', 18)),
+      ),
+    );
     const newBill = h('input', { type: 'text', placeholder: 'Nova conta fixa', 'aria-label': 'Nome da nova conta fixa', maxlength: 60 });
 
     return h(
       'div',
       { class: 'stack' },
+      card('Nomes', ...PEOPLE.map((p) => h('label', { class: 'field' }, h('span', null, p === 'A' ? 'Pessoa 1' : 'Pessoa 2'),
+        textInput(s.names[p], `Nome da pessoa ${p === 'A' ? 1 : 2}`, (v) => v && saveSettings((cur) => void (cur.names[p] = v.slice(0, 40))))))),
       card('Renda e proporção', ...incomeForm, h('label', { class: 'field' }, h('span', null, 'Vale a partir de'), from), h('button', { class: 'btn', type: 'button', onclick: saveIncome }, 'Salvar renda'), msg,
         h('p', { class: 'muted small' }, 'Os meses anteriores continuam com a proporção que tinham.')),
       card(
@@ -980,7 +1003,7 @@ export function startApp(root: HTMLElement, source: DataSource, options: AppOpti
             moneyInput(g.cents, `Valor de ${g.name}`, (c) => updateGoal(g.id, (x) => (x.cents = c))),
             h('div', { class: 'row' },
               h('button', { class: `chip ${g.spent ? 'on' : ''}`, type: 'button', 'aria-pressed': String(g.spent), onclick: () => updateGoal(g.id, (x) => (x.spent = !x.spent)) }, g.spent ? icon('check', 14) : null, g.spent ? 'Gasto' : 'Ainda não gasto'),
-              h('button', { class: 'icon-btn', type: 'button', 'aria-label': `Remover meta ${g.name}`, onclick: () => confirm(`Remover a meta "${g.name}"?`) && saveSettings((cur) => void (cur.goals = cur.goals.filter((x) => x.id !== g.id))) }, icon('trash', 18)),
+              h('button', { class: 'icon-btn', type: 'button', 'aria-label': `Remover meta ${g.name}`, onclick: async () => (await ask(`Remover a meta "${g.name}"?`))  && saveSettings((cur) => void (cur.goals = cur.goals.filter((x) => x.id !== g.id))) }, icon('trash', 18)),
             ),
           ),
         ),
@@ -1014,7 +1037,7 @@ export function startApp(root: HTMLElement, source: DataSource, options: AppOpti
       ...list.map((m) =>
         card(
           monthTitle(m.id),
-          m.settlement ? h('p', { class: 'small' }, icon('check', 14), ` Acerto feito em ${dateBR(m.settlement.at)}: ${formatMoney(m.settlement.amountCents)}`) : h('p', { class: 'small muted' }, 'Acerto em aberto'),
+          m.settlement ? h('p', { class: 'small' }, icon('check', 14), ` Acerto feito em ${dateBR(m.settlement.at)}: `, m.settlement.debtor ? `${name(m.settlement.debtor)} pagou ${formatMoney(m.settlement.amountCents)} para ${name(m.settlement.debtor === 'A' ? 'G' : 'A')}` : 'ninguém devia nada') : h('p', { class: 'small muted' }, 'Acerto em aberto'),
           h('ul', { class: 'events' }, [...m.history].reverse().map((e) => h('li', null, h('span', { class: 'muted' }, dateBR(e.at)), ' ', e.detail))),
         ),
       ),
@@ -1055,7 +1078,7 @@ export function startApp(root: HTMLElement, source: DataSource, options: AppOpti
           : h('p', { class: 'muted small' }, 'Na página de teste não há código.'),
       ),
       card('Segurança', faceBtn ?? h('p', { class: 'muted small' }, 'Face ID indisponível neste aparelho.'),
-        options.onForgetCode ? h('button', { class: 'btn ghost danger', type: 'button', onclick: () => confirm('Tirar o código deste aparelho? Você vai precisar colar de novo.') && options.onForgetCode?.() }, 'Digitar o código de novo') : null),
+        options.onForgetCode ? h('button', { class: 'btn ghost danger', type: 'button', onclick: async () => (await ask('Tirar o código deste aparelho? Você vai precisar colar de novo.'))  && options.onForgetCode?.() }, 'Digitar o código de novo') : null),
       h('p', { class: 'footer' }, `${months.length} meses carregados · versão ${__BUILD_DATE__}`),
     );
   }
