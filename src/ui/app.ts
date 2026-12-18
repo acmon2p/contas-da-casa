@@ -17,6 +17,7 @@ import {
   summarizeMonth,
   type MonthSummary,
 } from '../lib/calc';
+import { exportWorkbook } from '../lib/export';
 import { formatMoney, parseMoney } from '../lib/money';
 import type { BillEntry, Deposit, Goal, Income, Month, PersonId, Settings } from '../lib/model';
 import { PEOPLE } from '../lib/model';
@@ -1067,6 +1068,31 @@ export function startApp(root: HTMLElement, source: DataSource, options: AppOpti
 
   // ---------- Mais ----------
 
+  async function downloadExcel() {
+    if (!settings) return;
+    const today = currentMonthId();
+    const bytes = exportWorkbook(settings, months, today);
+    const fileName = `contas-da-casa-${new Date().toISOString().slice(0, 10)}.xlsx`;
+    const type = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    const file = new File([bytes as BlobPart], fileName, { type });
+    // No iPhone, "Compartilhar" deixa salvar em Arquivos ou mandar por mensagem.
+    const nav = navigator as Navigator & { canShare?: (d: { files: File[] }) => boolean };
+    if (nav.canShare?.({ files: [file] })) {
+      try {
+        await nav.share({ files: [file], title: fileName });
+        return;
+      } catch (e) {
+        if ((e as { name?: string }).name === 'AbortError') return;
+      }
+    }
+    const url = URL.createObjectURL(file);
+    const a = h('a', { href: url, download: fileName });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  }
+
   function moreView(): HTMLElement {
     const codeBox = h('code', { class: 'code' }, '••••••••');
     let shown = false;
@@ -1084,7 +1110,11 @@ export function startApp(root: HTMLElement, source: DataSource, options: AppOpti
       'div',
       { class: 'stack' },
       card('Histórico', h('p', { class: 'muted small' }, 'Meses, acertos e depósitos, com datas e estornos.'), h('button', { class: 'btn ghost', type: 'button', onclick: () => go('history') }, icon('history', 16), ' Ver histórico')),
-      card('Exportar', h('button', { class: 'btn ghost', type: 'button', disabled: true }, icon('download', 16), ' Baixar Excel (em breve)')),
+      card(
+        'Exportar',
+        h('p', { class: 'muted small' }, 'Planilha com as abas Contas, Investimentos e Metas, no formato da planilha antiga.'),
+        h('button', { class: 'btn ghost', type: 'button', onclick: () => void downloadExcel() }, icon('download', 16), ' Baixar Excel'),
+      ),
       card(
         'Abrir no outro celular',
         h('ol', { class: 'small steps' },
