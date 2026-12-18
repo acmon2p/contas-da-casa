@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "visual": "VITE_DEMO=1 vite build --outDir dist-teste --base ./ --emptyOutDir && node scripts/checar-visual.cjs dist-teste"
   },
   "devDependencies": {
     "typescript": "^5.9.3",

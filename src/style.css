@@ -188,6 +188,7 @@ input.invalid { border-color: var(--up); }
 .ask { background: var(--card); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px; max-width: min(360px, calc(100vw - 32px)); }
 .ask::backdrop { background: rgba(5, 9, 16, 0.7); }
 .ask p { margin: 0 0 16px; }
+.ask .money { margin-bottom: 20px; }
 .row.end { justify-content: flex-end; }
 
 .add-box { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; padding: 12px; border-radius: 12px; border: 1px dashed var(--line); background: rgba(12, 19, 32, 0.5); }
