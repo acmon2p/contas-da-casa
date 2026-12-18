@@ -1131,19 +1131,6 @@ export function startApp(root: HTMLElement, source: DataSource, options: AppOpti
     return h(
       'div',
       { class: 'stack' },
-      card(
-        `Versão ${VERSAO_ATUAL}`,
-        h('p', { class: 'small' }, h('b', null, 'Novidades'), ` · ${NOVIDADES[0]!.data}`),
-        h('ul', { class: 'small news' }, ...NOVIDADES[0]!.itens.map((t) => h('li', null, t))),
-        h(
-          'details',
-          { class: 'options' },
-          h('summary', { class: 'small' }, 'Versões anteriores'),
-          ...NOVIDADES.slice(1).map((n) =>
-            h('div', { class: 'small' }, h('p', null, h('b', null, `Versão ${n.versao}`), ` · ${n.data}`), h('ul', { class: 'news' }, ...n.itens.map((t) => h('li', null, t)))),
-          ),
-        ),
-      ),
       card('Histórico', h('p', { class: 'muted small' }, 'Meses, acertos e depósitos, com datas e estornos.'), h('button', { class: 'btn ghost', type: 'button', onclick: () => go('history') }, icon('history', 16), ' Ver histórico')),
       card(
         'Exportar',
@@ -1166,6 +1153,19 @@ export function startApp(root: HTMLElement, source: DataSource, options: AppOpti
       h('details', { class: 'card options' }, h('summary', { class: 'card-title' }, 'Opções'),
   h('div', { class: 'stack' }, h('p', { class: 'muted small' }, 'Nomes que aparecem no app'), ...PEOPLE.map((p) => h('label', { class: 'field' }, h('span', null, p === 'A' ? 'Pessoa 1' : 'Pessoa 2'),
         textInput(settings!.names[p], `Nome da pessoa ${p === 'A' ? 1 : 2}`, (v) => v && saveSettings((cur) => void (cur.names[p] = v.slice(0, 40)))))))),
+      card(
+        `Versão ${VERSAO_ATUAL}`,
+        h('p', { class: 'small' }, h('b', null, 'Novidades'), ` · ${NOVIDADES[0]!.data}`),
+        h('ul', { class: 'small news' }, ...NOVIDADES[0]!.itens.map((t) => h('li', null, t))),
+        h(
+          'details',
+          { class: 'options' },
+          h('summary', { class: 'small' }, 'Versões anteriores'),
+          ...NOVIDADES.slice(1).map((n) =>
+            h('div', { class: 'small' }, h('p', null, h('b', null, `Versão ${n.versao}`), ` · ${n.data}`), h('ul', { class: 'news' }, ...n.itens.map((t) => h('li', null, t)))),
+          ),
+        ),
+      ),
       card('Segurança', faceBtn ?? h('p', { class: 'muted small' }, 'Face ID indisponível neste aparelho.'),
         options.onForgetCode ? h('button', { class: 'btn ghost danger', type: 'button', onclick: async () => (await ask('Tirar o código deste aparelho? Você vai precisar colar de novo.'))  && options.onForgetCode?.() }, 'Digitar o código de novo') : null),
       h('p', { class: 'footer' }, `${months.length} meses carregados · versão ${VERSAO_ATUAL}`),

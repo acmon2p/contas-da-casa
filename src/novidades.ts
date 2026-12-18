@@ -8,6 +8,11 @@ export interface Novidade {
 
 export const NOVIDADES: Novidade[] = [
   {
+    versao: '1.6',
+    data: '18/12/2026',
+    itens: ['Versão e novidades agora ficam no fim da página Mais, logo acima de Segurança.'],
+  },
+  {
     versao: '1.5',
     data: '18/12/2026',
     itens: ['Número da versão e esta lista de novidades, aqui em Mais.'],
