@@ -229,6 +229,7 @@ export function startApp(root: HTMLElement, source: DataSource, options: AppOpti
 
   function go(next: View) {
     view = next;
+    window.scrollTo(0, 0);
     render();
     window.scrollTo(0, 0);
   }
