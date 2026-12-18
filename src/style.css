@@ -199,3 +199,4 @@ input.invalid { border-color: var(--up); }
 .ok { color: var(--down); }
 .options summary { cursor: pointer; min-height: 32px; list-style: none; }
 .options summary::after { content: ' ▾'; }
+.news { margin: 4px 0 8px; padding-left: 20px; } .news li { margin: 2px 0; }
