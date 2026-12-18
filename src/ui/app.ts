@@ -80,6 +80,7 @@ export function startApp(root: HTMLElement, source: DataSource, options: AppOpti
   let lastToday = currentMonthId();
   // Rascunho da renda: sobrevive a redesenhos da tela até ser salvo.
   let planDraft: { from: string; people: Record<PersonId, Income> } | null = null;
+  let planSaved: string | null = null;
 
   const main = h('main', { class: 'content', id: 'conteudo' });
   const banner = h('div', { class: 'banner-area' });
@@ -813,14 +814,23 @@ export function startApp(root: HTMLElement, source: DataSource, options: AppOpti
     const people = version?.people ?? { A: emptyIncome(), G: emptyIncome() };
     if (!planDraft) planDraft = { from: currentMonthId(), people: structuredClone(people) };
     const draft = planDraft.people;
-    const proportion = proportionFromIncome(people);
     const from = h('input', { type: 'month', value: planDraft.from, 'aria-label': 'Vale a partir de' });
-    from.addEventListener('change', () => planDraft && (planDraft.from = from.value));
-    const msg = h('p', { class: 'small', role: 'status' });
+    from.addEventListener('change', () => {
+      if (planDraft) planDraft.from = from.value;
+      clearSaved();
+    });
+    const msg = h('p', { class: 'small ok saved', role: 'status' }, planSaved ? [icon('check', 14), ` ${planSaved}`] : null);
+    const clearSaved = () => {
+      planSaved = null;
+      msg.replaceChildren();
+    };
 
     const field = (label: string, value: string, onChange: (v: string) => boolean) => {
       const input = h('input', { type: 'text', inputmode: 'decimal', value, 'aria-label': label });
-      input.addEventListener('change', () => input.classList.toggle('invalid', !onChange(input.value)));
+      input.addEventListener('change', () => {
+        input.classList.toggle('invalid', !onChange(input.value));
+        if (view === 'plan') msg.replaceChildren(), (planSaved = null);
+      });
       return h('label', { class: 'field' }, h('span', null, label), input);
     };
 
@@ -859,24 +869,28 @@ export function startApp(root: HTMLElement, source: DataSource, options: AppOpti
           draft[p].profitSharingNetFactor = n;
           return true;
         }),
-        h('p', { class: 'muted small' }, `Renda líquida do ano: ${formatMoney(annualNetIncome(people[p]))} · parte ${pct(proportion[p])}`),
+        h('p', { class: 'muted small' }, `Renda líquida do ano: ${formatMoney(annualNetIncome(draft[p]))} · parte ${pct(proportionFromIncome(draft)[p])}`),
       ),
     );
 
-    const saveIncome = () => {
+    const saveIncome = (e: Event) => {
+      const button = e.currentTarget as HTMLButtonElement;
       const start = from.value;
       if (!/^\d{4}-\d{2}$/.test(start)) {
         msg.textContent = 'Escolha o mês em que vale.';
         return;
       }
+      button.disabled = true;
+      button.textContent = 'Salvando…';
       const prop = proportionFromIncome(draft);
       saveSettings((cur) => {
         cur.incomeHistory = cur.incomeHistory.filter((v) => v.from !== start);
         cur.incomeHistory.push({ from: start, people: structuredClone(draft) });
       }).then(async () => {
-        planDraft = null;
         for (const m of months.filter((x) => x.id >= start)) await save(m.id, (cur) => void (cur.proportion = prop));
-        msg.textContent = `Salvo. Nova proporção: ${name('A')} ${pct(prop.A)}, ${name('G')} ${pct(prop.G)}, a partir de ${monthTitle(start)}.`;
+        // Mantém o mês e os valores escolhidos na tela, e mostra que salvou.
+        planSaved = `Salvo às ${new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}. Nova proporção: ${name('A')} ${pct(prop.A)}, ${name('G')} ${pct(prop.G)}, a partir de ${monthTitle(start)}.`;
+        render();
       });
     };
 
