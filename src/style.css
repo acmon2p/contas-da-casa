@@ -20,7 +20,7 @@
 html { -webkit-text-size-adjust: 100%; background: var(--bg); }
 /* Moldura do app: topo, conteúdo que rola e barra de baixo, sem "position: fixed".
    No iPhone, a barra presa com fixed flutuava em telas curtas. */
-html.shell, html.shell body, html.shell #app { height: var(--app-h, 100dvh); overflow: hidden; }
+html.shell, html.shell body, html.shell #app { height: 100%; overflow: hidden; }
 html.shell #app { display: flex; flex-direction: column; }
 html.shell .topbar { position: relative; flex: none; }
 html.shell .banner-area { flex: none; }
