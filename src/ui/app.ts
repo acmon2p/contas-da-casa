@@ -240,20 +240,18 @@ export function startApp(root: HTMLElement, source: DataSource, options: AppOpti
   let okTimer: ReturnType<typeof setTimeout> | undefined;
   function renderSync() {
     const offline = !navigator.onLine;
-    const n = sync.pending;
-    const plural = n === 1 ? '1 alteração esperando' : `${n} alterações esperando`;
-    if (offline || n > 0) {
+    if (offline) {
       clearTimeout(okTimer);
       wasWaiting = true;
-      const text = offline
-        ? n > 0 ? `Sem internet · ${plural} para enviar` : 'Sem internet · o que você lançar é enviado depois'
-        : `Enviando ${n === 1 ? '1 alteração' : `${n} alterações`}…`;
-      syncStrip.replaceChildren(h('div', { class: 'sync-strip' }, h('span', { class: 'sync-dot', 'aria-hidden': 'true' }), text));
-    } else if (wasWaiting) {
+      syncStrip.replaceChildren(h('div', { class: 'sync-strip' }, h('span', { class: 'sync-dot', 'aria-hidden': 'true' }), 'Sem internet'));
+    } else if (wasWaiting && sync.pending === 0) {
+      // Só diz "Conectado" depois que tudo que estava esperando foi enviado.
       wasWaiting = false;
-      syncStrip.replaceChildren(h('div', { class: 'sync-strip ok' }, icon('check', 14), ' Internet de volta · tudo enviado'));
+      syncStrip.replaceChildren(h('div', { class: 'sync-strip ok' }, icon('check', 14), ' Conectado'));
       clearTimeout(okTimer);
       okTimer = setTimeout(() => syncStrip.replaceChildren(), 3000);
+    } else if (wasWaiting) {
+      syncStrip.replaceChildren();
     }
     if (sync.error && !error) {
       showError(sync.error);

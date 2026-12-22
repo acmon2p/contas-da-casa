@@ -70,7 +70,7 @@ const billValue = async (page, bill) => {
   await setBill(A.page, 'Luz', '111,11');
   await setBill(A.page, 'Internet', '50,00');
   check((await billValue(A.page, 'Luz')) === '111,11', 'A vê a luz que lançou mesmo sem internet');
-  check(/1 alteração esperando|\d+ alterações esperando/.test(await strip(A.page)), `A mostra alterações esperando ("${await strip(A.page)}")`);
+  check((await strip(A.page)).trim() === 'Sem internet', `A sem internet mostra só "Sem internet" ("${await strip(A.page)}")`);
   await A.page.getByText('Início', { exact: true }).last().click();
   const settle = A.page.locator('button', { hasText: /^Acerto feito$/ });
   check((await settle.count()) === 0 || (await settle.first().isDisabled()), 'A sem internet: "Acerto feito" bloqueado');
@@ -86,13 +86,14 @@ const billValue = async (page, bill) => {
   await A.page.waitForTimeout(1000);
   check(true, 'A abre o app sem internet (depois de fechar)');
   check((await billValue(A.page, 'Luz')) === '111,11', 'A ainda vê a luz lançada offline depois de reabrir');
-  check(/esperando/.test(await strip(A.page)), `A reaberto ainda mostra que há alterações esperando ("${await strip(A.page)}")`);
+  check((await strip(A.page)).includes('Sem internet'), `A reaberto mostra "Sem internet" ("${await strip(A.page)}")`);
+  check(await A.page.evaluate(() => Number(localStorage.getItem('contas-fila'))) >= 2, 'A reaberto ainda sabe que há alterações na fila');
 
   // 3. Internet volta para A.
   await A.context.setOffline(false);
   await A.page.waitForTimeout(1500);
   const back = await strip(A.page);
-  check(back.includes('tudo enviado') || back.includes('Enviando'), `A com internet de volta mostra "${back}"`);
+  check(back.trim() === 'Conectado', `A com internet de volta mostra "${back}"`);
   await A.page.waitForTimeout(3500);
   const s = await strip(A.page);
   check(s === '' || s.includes('tudo enviado'), `A com internet de volta: "${s || '(faixa sumiu)'}"`);

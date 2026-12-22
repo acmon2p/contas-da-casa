@@ -13,7 +13,7 @@ export const NOVIDADES: Novidade[] = [
     itens: [
       'O app abre sem internet (depois de aberto uma vez com conexão).',
       'Sem internet dá para ver e lançar: tudo é enviado sozinho quando a conexão volta.',
-      'Faixa laranja mostra quantas alterações estão esperando; fica verde quando tudo foi enviado.',
+      'Faixa "Sem internet" no topo; quando a conexão volta e tudo é enviado, aparece "Conectado" e some.',
       'Se vocês dois mudam coisas diferentes ao mesmo tempo, as duas ficam. No mesmo valor, vale o último.',
       'O "acerto feito" só pode ser marcado com internet.',
     ],
