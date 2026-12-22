@@ -202,3 +202,7 @@ input.invalid { border-color: var(--up); }
 .options summary::after { content: ' ▾'; }
 .news { margin: 4px 0 8px; padding-left: 20px; } .news li { margin: 2px 0; }
 .wealth-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); }
+.sync-area { flex: none; }
+.sync-strip { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 7px 12px; font-size: 13px; text-align: center; background: rgba(255, 176, 102, 0.14); color: #ffcf9e; border-bottom: 1px solid rgba(255, 176, 102, 0.35); }
+.sync-strip.ok { background: rgba(111, 214, 166, 0.12); color: #9fe8c4; border-color: rgba(111, 214, 166, 0.3); }
+.sync-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #ffb066; box-shadow: 0 0 0 3px rgba(255, 176, 102, 0.18); }

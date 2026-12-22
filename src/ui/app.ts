@@ -25,7 +25,7 @@ import modeloUrl from '../assets/modelo-planilha.xlsx?url';
 import { MAX_WEALTH_CENTS, formatMoney, parseMoney } from '../lib/money';
 import type { BillEntry, Deposit, Goal, Income, Month, PersonId, Settings } from '../lib/model';
 import { PEOPLE } from '../lib/model';
-import type { DataSource } from '../lib/source';
+import type { DataSource, SyncState } from '../lib/source';
 import { lineChart, monthLabel, stackedBars } from './charts';
 import { billIcon, h, icon } from './dom';
 
@@ -89,10 +89,12 @@ export function startApp(root: HTMLElement, source: DataSource, options: AppOpti
 
   const main = h('main', { class: 'content', id: 'conteudo' });
   const banner = h('div', { class: 'banner-area' });
+  const syncStrip = h('div', { class: 'sync-area', role: 'status', 'aria-live': 'polite' });
   const nav = h('nav', { class: 'tabbar', 'aria-label': 'Menu' });
   document.documentElement.classList.add('shell');
   root.replaceChildren(
     h('header', { class: 'topbar' }, h('h1', null, 'Contas da Casa'), options.demo ? h('span', { class: 'demo-tag' }, 'Teste · dados inventados') : null),
+    syncStrip,
     banner,
     main,
     nav,
@@ -216,8 +218,6 @@ export function startApp(root: HTMLElement, source: DataSource, options: AppOpti
 
   function renderBanner() {
     const items: HTMLElement[] = [];
-    if (!navigator.onLine)
-      items.push(h('div', { class: 'banner', role: 'status' }, 'Sem internet. O que você lançar fica guardado aqui e vai quando a conexão voltar.'));
     if (error)
       items.push(
         h(
@@ -233,6 +233,43 @@ export function startApp(root: HTMLElement, source: DataSource, options: AppOpti
     banner.replaceChildren(...items);
   }
   window.addEventListener('online', renderBanner);
+
+  // Aviso de internet: faixa só quando precisa (sem internet, ou mudanças esperando envio).
+  let sync: SyncState = { pending: 0, error: null };
+  let wasWaiting = false;
+  let okTimer: ReturnType<typeof setTimeout> | undefined;
+  function renderSync() {
+    const offline = !navigator.onLine;
+    const n = sync.pending;
+    const plural = n === 1 ? '1 alteração esperando' : `${n} alterações esperando`;
+    if (offline || n > 0) {
+      clearTimeout(okTimer);
+      wasWaiting = true;
+      const text = offline
+        ? n > 0 ? `Sem internet · ${plural} para enviar` : 'Sem internet · o que você lançar é enviado depois'
+        : `Enviando ${n === 1 ? '1 alteração' : `${n} alterações`}…`;
+      syncStrip.replaceChildren(h('div', { class: 'sync-strip' }, h('span', { class: 'sync-dot', 'aria-hidden': 'true' }), text));
+    } else if (wasWaiting) {
+      wasWaiting = false;
+      syncStrip.replaceChildren(h('div', { class: 'sync-strip ok' }, icon('check', 14), ' Internet de volta · tudo enviado'));
+      clearTimeout(okTimer);
+      okTimer = setTimeout(() => syncStrip.replaceChildren(), 3000);
+    }
+    if (sync.error && !error) {
+      showError(sync.error);
+    }
+  }
+  const onNet = () => {
+    renderSync();
+    requestRender();
+  };
+  window.addEventListener('online', onNet);
+  window.addEventListener('offline', onNet);
+  source.watchSync?.((st) => {
+    sync = st;
+    renderSync();
+  });
+  renderSync();
   window.addEventListener('offline', renderBanner);
 
   // Não redesenhar enquanto a pessoa digita.
@@ -436,6 +473,10 @@ export function startApp(root: HTMLElement, source: DataSource, options: AppOpti
   }
 
   function settleButton(m: Month, s: MonthSummary): HTMLElement | null {
+    if (!navigator.onLine && (s.status === 'owes' || s.status === 'changed-after-settled' || s.status === 'even' || s.status === 'settled'))
+      return h('div', { class: 'stack' },
+        h('button', { class: s.status === 'settled' ? 'btn ghost small' : 'btn', type: 'button', disabled: true }, s.status === 'settled' ? 'Desfazer acerto' : s.status === 'changed-after-settled' ? 'Diferença acertada' : 'Acerto feito'),
+        h('p', { class: 'muted small' }, 'Sem internet: o acerto só pode ser feito com conexão, para usar os valores mais recentes de vocês dois.'));
     if (s.status === 'owes' || s.status === 'changed-after-settled' || s.status === 'even') {
       const label = s.status === 'changed-after-settled' ? 'Diferença acertada' : 'Acerto feito';
       return h(

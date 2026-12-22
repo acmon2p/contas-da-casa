@@ -15,6 +15,10 @@ const CODE_KEY = 'contas-codigo';
 const root = document.getElementById('app')!;
 const isDemo = import.meta.env.VITE_DEMO === '1' || new URLSearchParams(location.search).has('teste');
 
+// Guarda o app no aparelho para abrir sem internet (não na página de teste).
+if (import.meta.env.PROD && !isDemo && 'serviceWorker' in navigator)
+  navigator.serviceWorker.register('./sw.js').catch(() => undefined);
+
 function gate(...children: Node[]): void {
   root.replaceChildren(h('div', { class: 'gate' }, h('h1', null, 'Contas da Casa'), ...children));
 }

@@ -8,7 +8,8 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "visual": "VITE_DEMO=1 vite build --outDir dist-teste --base ./ --emptyOutDir && node scripts/checar-visual.cjs dist-teste"
+    "visual": "VITE_DEMO=1 vite build --outDir dist-teste --base ./ --emptyOutDir && node scripts/checar-visual.cjs dist-teste",
+    "offline": "VITE_EMULATOR=127.0.0.1:8085 vite build --outDir dist-offline --emptyOutDir && node scripts/checar-offline.cjs dist-offline"
   },
   "devDependencies": {
     "typescript": "^5.9.3",

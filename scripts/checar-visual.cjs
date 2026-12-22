@@ -45,8 +45,17 @@ function findProblems(scopeSel) {
     .map((el) => {
       const r = el.getBoundingClientRect();
       const pad = el.matches('input, select, .money') ? FOCUS_RING : 0;
-      return { el, l: r.left - pad, r: r.right + pad, t: r.top - pad, b: r.bottom + pad };
-    });
+      const box = { el, l: r.left - pad, r: r.right + pad, t: r.top - pad, b: r.bottom + pad };
+      // O que está dentro da área que rola só aparece dentro dela (o resto fica escondido).
+      const area = el.closest('.content');
+      if (area && !el.closest('dialog')) {
+        const c = area.getBoundingClientRect();
+        box.t = Math.max(box.t, c.top);
+        box.b = Math.min(box.b, c.bottom);
+      }
+      return box;
+    })
+    .filter((b) => b.b - b.t > 1);
   for (let i = 0; i < boxes.length; i++)
     for (let j = i + 1; j < boxes.length; j++) {
       const a = boxes[i], b = boxes[j];
@@ -101,6 +110,17 @@ function findProblems(scopeSel) {
     await page.locator('.deposit-row .icon-btn').first().click();
     await check('janela-confirmar', 'dialog.ask');
     await page.click('dialog.ask >> text=Cancelar');
+    // Sem internet: faixa laranja e acerto bloqueado.
+    await page.context().setOffline(true);
+    for (const tab of ['Início', 'Mês']) {
+      await page.getByText(tab, { exact: true }).last().click();
+      await page.waitForTimeout(300);
+      await page.evaluate(() => (document.querySelector('.content').scrollTop = 0));
+      await check(`sem-internet-${tab}`, 'body');
+    }
+    await page.context().setOffline(false);
+    await page.waitForTimeout(1000);
+    await check('internet-de-volta', 'body');
     for (const e of errors) all.push(`[${device}] erro na página: ${e}`);
     await page.close();
   }
