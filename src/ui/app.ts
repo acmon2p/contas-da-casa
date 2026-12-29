@@ -549,7 +549,7 @@ export function startApp(root: HTMLElement, source: DataSource, options: AppOpti
           'Contas do mês',
           h('p', { class: 'muted small' }, 'fixas + pontuais'),
           h('p', { class: 'mid' }, formatMoney(total)),
-          compare(total, prevTotal, 'vs. mês anterior'),
+          compareLaunched(m, prev, total, prevTotal),
           h('p', { class: 'muted small' }, avg6 ? `média de 6 meses: ${formatMoney(avg6)}` : 'sem meses anteriores'),
           oneOffTotal ? h('p', { class: 'muted small' }, `pontuais: ${formatMoney(oneOffTotal)}`) : null,
         ),
@@ -560,6 +560,22 @@ export function startApp(root: HTMLElement, source: DataSource, options: AppOpti
       chartsCard(),
       h('p', { class: 'footer' }, `${months.length} ${months.length === 1 ? 'mês carregado' : 'meses carregados'} · versão ${VERSAO_ATUAL}`),
     );
+  }
+
+  // Compara só as contas que já têm valor nos dois meses (conta ainda não lançada não vira "queda")
+  function compareLaunched(m: Month | null, prev: Month | null, total: number, prevTotal: number): HTMLElement | null {
+    if (!m || !prev) return compare(total, prevTotal, 'vs. mês anterior');
+    const missing = billsOf(prev).some((b) => !b.oneOff && !((m.bills[b.id]?.cents ?? 0) > 0));
+    if (!missing) return compare(total, prevTotal, 'vs. mês anterior');
+    let now = 0;
+    let before = 0;
+    for (const b of billsOf(prev)) {
+      const cur = b.oneOff ? 0 : (m.bills[b.id]?.cents ?? 0);
+      if (b.oneOff || !(cur > 0)) continue;
+      now += cur;
+      before += b.cents;
+    }
+    return compare(now, before, 'vs. mês anterior (só contas já lançadas)');
   }
 
   function compare(now: number, before: number, label: string): HTMLElement | null {

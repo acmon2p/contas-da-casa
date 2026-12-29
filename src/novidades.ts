@@ -12,6 +12,7 @@ export const NOVIDADES: Novidade[] = [
     data: '29/12/2026',
     itens: [
       '"O que mudou desde o mês passado" não mostra mais queda de 100% quando a conta ainda não foi lançada no mês.',
+      '"Contas do mês": a comparação com o mês anterior só usa as contas que já foram lançadas nos dois meses.',
     ],
   },
   {
