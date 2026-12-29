@@ -715,7 +715,8 @@ export function startApp(root: HTMLElement, source: DataSource, options: AppOpti
     for (const id of ids) {
       const a = prev.bills[id]?.cents ?? 0;
       const b = m.bills[id]?.cents ?? 0;
-      if (a === b || (!a && !b)) continue;
+      // conta ainda sem valor neste mês (não lançada) não conta como redução
+      if (a === b || !b) continue;
       const billName = settings!.bills.find((x) => x.id === id)?.name ?? id;
       const up = b > a;
       rows.push(

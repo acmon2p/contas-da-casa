@@ -8,6 +8,13 @@ export interface Novidade {
 
 export const NOVIDADES: Novidade[] = [
   {
+    versao: '1.9',
+    data: '29/12/2026',
+    itens: [
+      '"O que mudou desde o mês passado" não mostra mais queda de 100% quando a conta ainda não foi lançada no mês.',
+    ],
+  },
+  {
     versao: '1.8',
     data: '22/12/2026',
     itens: [
