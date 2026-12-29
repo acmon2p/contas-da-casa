@@ -131,6 +131,7 @@ input.invalid { border-color: var(--up); }
 .money .field-error { flex-basis: 100%; margin-top: 4px; }
 
 .bill, .goal, .deposit-block, .income { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
+.goal { background: rgba(255,255,255,.04); border: 1px solid var(--line); border-radius: 16px; padding: 14px; margin-top: 12px; }
 .bill-head { display: flex; justify-content: space-between; align-items: center; font-weight: 600; }
 .goal.spent input { color: var(--muted); }
 .who { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }

@@ -13,6 +13,7 @@ export const NOVIDADES: Novidade[] = [
     itens: [
       '"O que mudou desde o mês passado" não mostra mais queda de 100% quando a conta ainda não foi lançada no mês.',
       '"Contas do mês": a comparação com o mês anterior só usa as contas que já foram lançadas nos dois meses.',
+      'Metas: cada meta fica em sua própria caixinha, e "Nova meta" ganhou um quadro separado.',
     ],
   },
   {

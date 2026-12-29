@@ -1173,6 +1173,9 @@ export function startApp(root: HTMLElement, source: DataSource, options: AppOpti
             ),
           ),
         ),
+      ),
+      card(
+        'Nova meta',
         h('div', { class: 'row' }, newName, h('button', {
           class: 'btn small',
           type: 'button',
